@@ -163,6 +163,32 @@ async function loadFile(f) {
   resetHistory();
 }
 
+// Desktop build only: when Inkbind is launched by double-clicking a PDF (or
+// "Open with Inkbind" in Explorer), the desktop app shell lands here with
+// that file's path queued server-side. Pull it in and skip the upload
+// screen, the way a native PDF app would. On the hosted/browser version
+// these endpoints don't exist, so this is a harmless no-op (fetch fails).
+(async function tryAutoOpenFromDesktopShell() {
+  try {
+    const pendingRes = await fetch('/api/desktop/pending-open');
+    if (!pendingRes.ok) return;
+    const pending = await pendingRes.json();
+    if (!pending || !pending.path) return;
+
+    setStatus(`Opening ${pending.name || 'document.pdf'}...`);
+    const fileRes = await fetch(`/api/desktop/file?path=${encodeURIComponent(pending.path)}`);
+    if (!fileRes.ok) {
+      setStatus('Could not open that file.', true);
+      return;
+    }
+    const blob = await fileRes.blob();
+    const openedFile = new File([blob], pending.name || 'document.pdf', { type: 'application/pdf' });
+    await loadFile(openedFile);
+  } catch (err) {
+    // Not running inside the desktop shell, or nothing queued to open.
+  }
+})();
+
 async function renderAllPages() {
   pagesContainer.innerHTML = '';
   pages = [];

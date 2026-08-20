@@ -3,7 +3,7 @@
 ;   "C:\Users\sajja\AppData\Local\Programs\Inno Setup 6\ISCC.exe" installer\installer.iss
 
 #define MyAppName "Inkbind"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"
 
@@ -31,6 +31,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "associatepdf"; Description: "Add Inkbind to the ""Open with"" menu for PDF files"; GroupDescription: "File associations:"
 
 [Files]
 Source: "..\dist\InkbindDesktop.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -40,5 +41,35 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
+[Registry]
+; Registers Inkbind as an app capable of opening .pdf files (per-user, no admin
+; required): adds it to Explorer's right-click "Open with" list and to Windows
+; Settings > Default apps. This does NOT silently take over the default PDF
+; handler - the user still has to choose that themselves, same as any other
+; PDF app's installer.
+Root: HKCU; Subkey: "Software\Classes\Inkbind.PDF"; ValueType: string; ValueName: ""; ValueData: "Inkbind PDF Document"; Flags: uninsdeletekey; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Classes\Inkbind.PDF\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Classes\Inkbind.PDF\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associatepdf
+
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Inkbind"; Tasks: associatepdf
+
+Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "Inkbind.PDF"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associatepdf
+
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Inkbind"; ValueData: "Software\Inkbind\Capabilities"; Flags: uninsdeletevalue; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Inkbind\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Inkbind"; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Inkbind\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Merge, split, convert, compress, edit and sign PDFs, entirely offline."; Tasks: associatepdf
+Root: HKCU; Subkey: "Software\Inkbind\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "Inkbind.PDF"; Tasks: associatepdf
+
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure SHChangeNotify(wEventId: Longint; uFlags: Longint; dwItem1, dwItem2: Longint);
+external 'SHChangeNotify@shell32.dll stdcall';
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SHChangeNotify($08000000, $0000, 0, 0); // SHCNE_ASSOCCHANGED, SHCNF_IDLIST - tells Explorer to refresh
+end;

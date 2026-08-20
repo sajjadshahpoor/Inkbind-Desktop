@@ -4,12 +4,19 @@ Locally-installable Windows build of Inkbind, the PDF toolkit. Same app as the
 hosted version (merge, split, convert, compress, edit & sign) with the same
 style-preserving text-editing backend — packaged to install and run entirely
 on the user's machine, no internet connection or separately-running server
-required.
+required, and free forever (see [Cost & license](#cost--license--free-forever)
+below).
+
+Installing it also registers Inkbind as a PDF-opening app the way Acrobat
+Reader does: double-click a `.pdf`, or right-click it and choose "Open with →
+Inkbind", and it launches straight into the full editor with that file
+already loaded — no upload step.
 
 - [`web/`](web/) — the frontend (merge, split, convert, compress, edit & sign).
   Static HTML/CSS/JS, no build step. Copied from Inkbind-Server's `web/`, with
-  one small addition in `edit.html` so it always talks to the backend on
-  whatever local origin is serving it (see below).
+  two small additions: `edit.html` always talks to the backend on whatever
+  local origin is serving it (see below), and auto-loads a file the desktop
+  shell queues up for it (see "Opening PDFs from Explorer" below).
 - [`server/`](server/) — the FastAPI + PyMuPDF backend, used only by the
   existing-text-editing feature. Copied unchanged from Inkbind-Server's
   `server/`.
@@ -44,10 +51,38 @@ console window), then runs Inno Setup to produce
 
 Run `installer\output\InkbindDesktop-Setup.exe`. It installs to
 `%LocalAppData%\Programs\Inkbind` (no admin rights needed), adds a Start Menu
-entry and an optional desktop shortcut, and registers a normal uninstaller.
+entry, an optional desktop shortcut, and (if you leave the "Add Inkbind to
+the Open with menu for PDF files" task checked) registers Inkbind as a PDF
+handler — see below. A normal uninstaller is registered either way.
 
 Or skip installing altogether and just run `dist\InkbindDesktop.exe` directly
-— it's a self-contained single file.
+— it's a self-contained single file (file association won't be registered in
+that case, since that's an installer-time step).
+
+## Opening PDFs from Explorer
+
+Once installed with the file-association task enabled, Inkbind shows up in
+Windows' "Open with" menu for `.pdf` files (and in Settings → Default apps,
+if you want to make it the default reader). Opening a PDF this way launches
+`InkbindDesktop.exe "<path>"` — Windows passes the file path as a command-line
+argument, same convention every PDF app uses.
+
+`desktop/app.py` reads that argument at startup and, if it's a real `.pdf`
+file, points the window at `edit.html` instead of the tool-picker home page.
+It also adds that one path to an in-memory allowlist and exposes it through
+two endpoints: `GET /api/desktop/pending-open` (tells the frontend what's
+queued) and `GET /api/desktop/file?path=...` (serves those bytes). `edit.js`
+calls the first on load and, if there's something queued, fetches it and
+loads it automatically — skipping the upload screen, the way a native PDF app
+would.
+
+The `path` endpoint deliberately isn't a general "read any file" API: it only
+ever serves the exact path that arrived via `sys.argv` for that process,
+checked against an allowlist populated once at startup — not an arbitrary
+path a client could ask for. That matters because the embedded server binds
+to `127.0.0.1` with no auth, so it's technically reachable by any other local
+process (same trust model as any local dev server), and this endpoint is the
+one place that touches the filesystem by path.
 
 ## How it fits together at runtime
 
@@ -56,17 +91,42 @@ thread (via uvicorn, preferring port 8000, falling back to a free port if
 that's taken), mounts `web/` as static files on the same app instance, waits
 for `/api/health` to respond, then opens that URL in a pywebview window.
 Frontend and backend are always same-origin, so `edit.html` overrides
-`window.INKBIND_SERVER_URL` to `location.origin` before `edit.js` loads —
-this is the only change made to the copied frontend.
+`window.INKBIND_SERVER_URL` to `location.origin` before `edit.js` loads.
 
 ## Updating from Inkbind-Server
 
 If `web/` or `server/` change upstream in Inkbind-Server, re-copy those two
-folders here, then re-apply the small `edit.html` change described above (a
-`<script>` block right before `<script src="edit.js">`) before rebuilding.
+folders here, then re-apply the two `edit.html`/`edit.js` changes described
+above (same-origin backend URL, and auto-loading a file queued by the desktop
+shell) before rebuilding.
 
-## License note
+## Cost & license — free forever
 
-The backend depends on **PyMuPDF, which is AGPL-3.0** (or requires a paid
-commercial license from Artifex for closed-source use) — see
-[server/README.md](server/README.md) and https://mupdf.com/licensing/.
+Inkbind Desktop costs **$0** to build, install, and use, with no subscription,
+account, or activation required — and there is no scenario in which that
+changes as long as this project stays open source, which is the plan.
+
+Every dependency is free open-source software:
+
+| Component | License | Cost |
+|---|---|---|
+| FastAPI, uvicorn, pydantic, python-multipart | MIT | Free |
+| pywebview | BSD-3-Clause | Free |
+| pdf-lib.js, pptxgen.js, html2canvas | MIT | Free |
+| pdf.js | Apache-2.0 | Free |
+| mammoth.js | BSD-2-Clause | Free |
+| xlsx.js (SheetJS CE), JSZip | Apache-2.0 | Free |
+| **PyMuPDF** (style-preserving text edit backend) | **AGPL-3.0** | Free\* |
+
+\*PyMuPDF is dual-licensed: free under AGPL-3.0, or a paid commercial license
+from Artifex if you want to ship *closed-source* binaries built on it. AGPL's
+condition is simply that the combined work's source stays publicly available
+under an AGPL-compatible license when distributed — which this repo already
+satisfies by being public on GitHub. This whole project is therefore licensed
+under **AGPL-3.0** (see [LICENSE](LICENSE)) to stay compliant, and that's the
+only thing AGPL asks for: no payment, ever, for using, modifying, or
+distributing it, as long as it stays open.
+
+The one thing that would trigger a cost is deciding later to sell a
+closed-source build that hides its source — not a concern for personal or
+open-source use.
