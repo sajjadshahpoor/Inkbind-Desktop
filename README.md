@@ -10,13 +10,33 @@ below).
 Installing it also registers Inkbind as a PDF-opening app the way Acrobat
 Reader does: double-click a `.pdf`, or right-click it and choose "Open with →
 Inkbind", and it launches straight into the full editor with that file
-already loaded — no upload step.
+already loaded — no upload step. Inkbind runs as a single window: opening a
+second PDF while it's already running adds a tab to that window instead of
+opening a second one, the way a browser handles a second link. See "Tabs and
+multiple documents" below for how that works across two separate process
+launches.
+
+The editor itself is laid out like a dedicated viewer, not a web page with a
+toolbar bolted on: opening a file collapses the marketing header, uses the
+full window width (not just a centered 1180px column), and defaults to
+fitting the page to that width. Zoom (50–200%, or exact fit-width), page
+up/down navigation, and a "Hide tools" toggle that drops down to just the
+page and a slim topbar — for reading without the editing chrome — round it
+out.
+
+Signatures and initials drawn, typed, or uploaded in the Fill & Sign modal
+can be saved for reuse (the "Save for reuse" checkbox, on by default) and
+carry over to future documents *and future launches of the app* — no account
+needed. See "Saved signatures" below for where those live.
 
 - [`web/`](web/) — the frontend (merge, split, convert, compress, edit & sign).
   Static HTML/CSS/JS, no build step. Copied from Inkbind-Server's `web/`, with
   two small additions: `edit.html` always talks to the backend on whatever
   local origin is serving it (see below), and auto-loads a file the desktop
-  shell queues up for it (see "Opening PDFs from Explorer" below).
+  shell queues up for it (see "Opening PDFs from Explorer" below). Also adds
+  two new, desktop-only files not present in Inkbind-Server: `shell.html` /
+  `shell.js`, the tab bar around multiple open documents (see "Tabs and
+  multiple documents" below).
 - [`server/`](server/) — the FastAPI + PyMuPDF backend, used only by the
   existing-text-editing feature. Copied unchanged from Inkbind-Server's
   `server/`.
@@ -68,21 +88,79 @@ if you want to make it the default reader). Opening a PDF this way launches
 argument, same convention every PDF app uses.
 
 `desktop/app.py` reads that argument at startup and, if it's a real `.pdf`
-file, points the window at `edit.html` instead of the tool-picker home page.
-It also adds that one path to an in-memory allowlist and exposes it through
-two endpoints: `GET /api/desktop/pending-open` (tells the frontend what's
-queued) and `GET /api/desktop/file?path=...` (serves those bytes). `edit.js`
-calls the first on load and, if there's something queued, fetches it and
-loads it automatically — skipping the upload screen, the way a native PDF app
-would.
+file, points the window at `shell.html` (see below) instead of the
+tool-picker home page, with that file queued to open as the first tab.
 
-The `path` endpoint deliberately isn't a general "read any file" API: it only
-ever serves the exact path that arrived via `sys.argv` for that process,
-checked against an allowlist populated once at startup — not an arbitrary
-path a client could ask for. That matters because the embedded server binds
-to `127.0.0.1` with no auth, so it's technically reachable by any other local
-process (same trust model as any local dev server), and this endpoint is the
-one place that touches the filesystem by path.
+`GET /api/desktop/file?path=...` is what actually serves file bytes to the
+frontend, and it deliberately isn't a general "read any file" API: it only
+ever serves paths that arrived via `sys.argv` or the `/api/desktop/open-tab`
+endpoint below (both are "the OS/user already chose this file" moments),
+checked against an allowlist — not an arbitrary path a client could ask for.
+That matters because the embedded server binds to `127.0.0.1` with no auth,
+so it's technically reachable by any other local process (same trust model
+as any local dev server), and this endpoint is the one place that touches
+the filesystem by path.
+
+## Tabs and multiple documents
+
+Inkbind is single-instance: opening a second PDF while it's already running
+adds a tab to the existing window rather than opening a second one.
+
+Each tab is a plain `<iframe src="edit.html?open=...">` inside `shell.html` /
+`shell.js` — not a rewrite of the editor to juggle multiple documents
+internally. `edit.js` has a lot of module-level state (current file, pages,
+undo history, zoom, ...) and no concept of "which document" it's operating
+on; rather than thread a document ID through every one of those globals and
+every function that touches them, each tab just gets its own completely
+independent copy of the same script, the same way opening a URL in two
+browser tabs gives each one its own JS state for free. `shell.js` only
+manages which iframe is visible and the tab strip above them, and relays a
+`postMessage` from each tab's `edit.js` (sent once a file finishes loading)
+so the tab label reflects whatever's actually open in it — including files
+picked via drag/drop inside a blank tab, not just ones opened from Explorer.
+
+The "same window" part spans two separate OS processes, so it needs a
+lightweight handoff: on startup, `desktop/app.py` pings
+`GET /api/desktop/ping` on the port it normally uses. If that responds (an
+instance is already running), this launch POSTs its file path to
+`/api/desktop/open-tab` on that instance, brings its window to the front
+(`FindWindowW` + `SetForegroundWindow` via `ctypes`), and exits without ever
+creating a window itself. `shell.js` polls `GET /api/desktop/pending-tabs`
+every ~1.5s and turns anything queued there into a new tab — covering both
+the file this window was originally launched with and anything handed off
+from a later launch.
+
+That handoff only reaches the window, though — not necessarily whatever page
+is currently showing in it. If the window was last on `index.html` (the
+default when Inkbind is launched with no file) or one of the other tool
+pages, that page has no idea a file just got queued. Every one of those
+pages (not `edit.html` — see below) loads `desktop-tab-watch.js`, which
+polls a separate, non-destructive `GET /api/desktop/has-pending-tabs` and
+redirects to `shell.html` the moment it sees something waiting; `shell.js`
+then drains the real queue via `pending-tabs` as usual. `edit.html` is left
+out of this on purpose: it's reachable standalone (the "Edit & Sign PDF"
+card on the home page, outside any tab), and redirecting a page that might
+have an unsaved document loaded would discard it without warning. A file
+handed to a standalone `edit.html` just waits queued until the user
+navigates to a watched page.
+
+## Saved signatures
+
+Signatures and initials saved from the Fill & Sign modal are written to
+`%APPDATA%\Inkbind\signatures.json` (Roaming, so they survive an update or
+reinstall of the app itself) via three endpoints in `desktop/app.py`:
+`GET/POST /api/desktop/signatures?mode=signature|initials` and
+`DELETE /api/desktop/signatures/{id}?mode=...`, capped at 6 per mode, guarded
+by a lock since FastAPI can run sync handlers on different threads.
+
+This is deliberately a plain file, not the browser's `localStorage` — even
+though the embedded server almost always ends up on port 8000 (see below),
+`localStorage` is scoped per-origin (including port), so anything that ever
+forced a different port would make previously-saved signatures vanish from
+view. A file in `%APPDATA%` has no such dependency. `edit.js` still falls
+back to `localStorage` if these endpoints aren't reachable, which is what
+keeps the plain hosted web version (no backend to write files to) working
+exactly as it did before.
 
 ## How it fits together at runtime
 

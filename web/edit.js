@@ -1,7 +1,10 @@
 const { PDFDocument, StandardFonts, rgb, LineCapStyle, BlendMode, PDFName, PDFArray, PDFRawStream } = PDFLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
 
-const DISPLAY_WIDTH = 760; // fixed CSS px width pages are rendered at
+const BASE_DISPLAY_WIDTH = 760; // CSS px width pages are rendered at, before zoom
+let DISPLAY_WIDTH = BASE_DISPLAY_WIDTH;
+let zoomPercent = 100;
+const ZOOM_LEVELS = [50, 75, 100, 125, 150, 175, 200];
 const HIGHLIGHT_OPACITY = 0.4;
 const MAX_HISTORY = 60;
 
@@ -16,6 +19,15 @@ const editorFileInput = document.getElementById('editorFileInput');
 const editorWorkspace = document.getElementById('editorWorkspace');
 const pagesContainer = document.getElementById('pagesContainer');
 const editorStatus = document.getElementById('editorStatus');
+
+const viewerFileName = document.getElementById('viewerFileName');
+const zoomOutBtn = document.getElementById('zoomOutBtn');
+const zoomInBtn = document.getElementById('zoomInBtn');
+const zoomSelect = document.getElementById('zoomSelect');
+const pagePrevBtn = document.getElementById('pagePrevBtn');
+const pageNextBtn = document.getElementById('pageNextBtn');
+const pageIndicator = document.getElementById('pageIndicator');
+const toggleToolbarBtn = document.getElementById('toggleToolbarBtn');
 
 const toolButtons = Array.from(document.querySelectorAll('.tool-btn[data-tool]'));
 const PLACE_ON_CLICK = new Set(['text', 'date', 'checkmark', 'cross', 'formtext', 'formcheckbox']);
@@ -152,9 +164,32 @@ async function loadFile(f) {
 
   editorUpload.hidden = true;
   editorWorkspace.hidden = false;
+  document.body.classList.add('workspace-active');
+  document.body.classList.remove('toolbar-hidden');
+  toggleToolbarBtn.textContent = 'Hide tools';
+  viewerFileName.textContent = f.name || 'document.pdf';
+
+  // If this page is running as one tab of shell.html, tell it what to show
+  // on the tab label - covers files picked via drag/drop or the upload
+  // screen too, not just ones the shell itself opened via ?open=.
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'inkbind-tab-title', title: f.name || 'document.pdf' }, '*');
+  }
+
+  // Default to fitting the page to the available width, like Acrobat does on
+  // open, instead of a fixed size that leaves a full-width viewer's side
+  // margins unused on a wide window.
+  const availableWidth = pagesContainer.clientWidth - 32;
+  zoomPercent = availableWidth > 0
+    ? Math.max(ZOOM_LEVELS[0], Math.min(ZOOM_LEVELS[ZOOM_LEVELS.length - 1], Math.round((availableWidth / BASE_DISPLAY_WIDTH) * 100)))
+    : 100;
+  DISPLAY_WIDTH = Math.round(BASE_DISPLAY_WIDTH * zoomPercent / 100);
+
   setStatus('');
   loadServerSpans(buf).catch((err) => console.warn('Inkbind Server unavailable; existing-text edits will use best-guess styling.', err));
   await renderAllPages();
+  updateZoomUi();
+  updatePageIndicator();
   currentMode = 'edit';
   modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === 'edit'));
   applyModeVisibility();
@@ -163,29 +198,32 @@ async function loadFile(f) {
   resetHistory();
 }
 
-// Desktop build only: when Inkbind is launched by double-clicking a PDF (or
-// "Open with Inkbind" in Explorer), the desktop app shell lands here with
-// that file's path queued server-side. Pull it in and skip the upload
-// screen, the way a native PDF app would. On the hosted/browser version
-// these endpoints don't exist, so this is a harmless no-op (fetch fails).
+// Desktop build only: when this page is one tab of shell.html (see
+// shell.js), the shell passes which file this specific tab should open via
+// an `?open=<path>&name=<name>` query string - each tab is its own iframe
+// with its own independent copy of this whole script, so there's no shared
+// state to juggle between tabs, just "what does *my* URL say to open."
+// Loaded standalone (no query string - e.g. the plain "Edit & Sign PDF" tool
+// card from the home page), this is a no-op and the normal upload screen
+// shows, same as ever.
 (async function tryAutoOpenFromDesktopShell() {
   try {
-    const pendingRes = await fetch('/api/desktop/pending-open');
-    if (!pendingRes.ok) return;
-    const pending = await pendingRes.json();
-    if (!pending || !pending.path) return;
+    const params = new URLSearchParams(location.search);
+    const openPath = params.get('open');
+    if (!openPath) return;
+    const openName = params.get('name') || openPath.split(/[\\/]/).pop() || 'document.pdf';
 
-    setStatus(`Opening ${pending.name || 'document.pdf'}...`);
-    const fileRes = await fetch(`/api/desktop/file?path=${encodeURIComponent(pending.path)}`);
+    setStatus(`Opening ${openName}...`);
+    const fileRes = await fetch(`/api/desktop/file?path=${encodeURIComponent(openPath)}`);
     if (!fileRes.ok) {
       setStatus('Could not open that file.', true);
       return;
     }
     const blob = await fileRes.blob();
-    const openedFile = new File([blob], pending.name || 'document.pdf', { type: 'application/pdf' });
+    const openedFile = new File([blob], openName, { type: 'application/pdf' });
     await loadFile(openedFile);
   } catch (err) {
-    // Not running inside the desktop shell, or nothing queued to open.
+    // Not running inside the desktop shell, or nothing to open.
   }
 })();
 
@@ -257,6 +295,112 @@ async function renderPage(pageNum) {
 
   textLayer.addEventListener('click', (e) => handleTextLayerClick(e, pageNum, overlay, textLayer));
 }
+
+// ---------- Zoom ----------
+//
+// Every placed object's geometry (x/y/width/height/fontSize/strokeWidth/points, ...) is
+// stored in screen px at the page's current DISPLAY_WIDTH (see rebuildObject) - there's no
+// zoom-independent "pdf space" representation kept around at edit time. So changing zoom
+// means: snapshot the current objects, scale every geometry field by the ratio between old
+// and new DISPLAY_WIDTH, re-render all pages at the new size, then rebuild the objects from
+// the rescaled snapshot - reusing the same serialize/rebuild pair undo/redo already relies on.
+// History is reset after a zoom change: the old historyStack's snapshots are still in the
+// previous scale, and un/redoing across a zoom boundary would misplace objects, so zooming
+// establishes a fresh baseline rather than risk that.
+
+function scaleSnapshotGeometry(snap, ratio) {
+  const GEOMETRY_KEYS = ['x', 'y', 'width', 'height', 'fontSize', 'strokeWidth', 'x1', 'y1', 'x2', 'y2', 'coverX', 'coverY', 'coverWidth', 'coverHeight'];
+  for (const obj of snap.objects) {
+    for (const k of GEOMETRY_KEYS) {
+      if (typeof obj[k] === 'number') obj[k] *= ratio;
+    }
+    if (Array.isArray(obj.points)) {
+      obj.points = obj.points.map(p => ({ x: p.x * ratio, y: p.y * ratio }));
+    }
+  }
+}
+
+async function setZoom(newPercent) {
+  const clamped = Math.max(ZOOM_LEVELS[0], Math.min(ZOOM_LEVELS[ZOOM_LEVELS.length - 1], Math.round(newPercent)));
+  if (!pdfjsDoc || clamped === zoomPercent) { updateZoomUi(); return; }
+
+  const ratio = clamped / zoomPercent;
+  const snap = snapshotState();
+  scaleSnapshotGeometry(snap, ratio);
+
+  zoomPercent = clamped;
+  DISPLAY_WIDTH = Math.round(BASE_DISPLAY_WIDTH * zoomPercent / 100);
+
+  const scrollFraction = pagesContainer.scrollHeight > 0 ? pagesContainer.scrollTop / pagesContainer.scrollHeight : 0;
+  await renderAllPages();
+  restoreSnapshot(snap);
+  resetHistory();
+  pagesContainer.scrollTop = scrollFraction * pagesContainer.scrollHeight;
+
+  updateZoomUi();
+  updatePageIndicator();
+}
+
+function updateZoomUi() {
+  zoomSelect.value = ZOOM_LEVELS.includes(zoomPercent) ? String(zoomPercent) : 'custom';
+  zoomOutBtn.disabled = zoomPercent <= ZOOM_LEVELS[0];
+  zoomInBtn.disabled = zoomPercent >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+}
+
+function fitWidth() {
+  const available = pagesContainer.clientWidth - 32;
+  if (available > 0) setZoom(Math.round((available / BASE_DISPLAY_WIDTH) * 100));
+}
+
+zoomOutBtn.addEventListener('click', () => {
+  const lower = [...ZOOM_LEVELS].reverse().find(l => l < zoomPercent);
+  setZoom(lower !== undefined ? lower : ZOOM_LEVELS[0]);
+});
+
+zoomInBtn.addEventListener('click', () => {
+  const higher = ZOOM_LEVELS.find(l => l > zoomPercent);
+  setZoom(higher !== undefined ? higher : ZOOM_LEVELS[ZOOM_LEVELS.length - 1]);
+});
+
+zoomSelect.addEventListener('change', () => {
+  if (zoomSelect.value === 'fit') fitWidth();
+  else setZoom(parseInt(zoomSelect.value, 10));
+});
+
+// ---------- Page indicator / navigation ----------
+
+function updatePageIndicator() {
+  if (!pages.length) { pageIndicator.textContent = '0 / 0'; pagePrevBtn.disabled = true; pageNextBtn.disabled = true; return; }
+  const current = pickTargetPage();
+  const idx = current ? pages.findIndex(p => p.pageNum === current.pageNum) : 0;
+  pageIndicator.textContent = `${idx + 1} / ${pages.length}`;
+  pagePrevBtn.disabled = idx <= 0;
+  pageNextBtn.disabled = idx >= pages.length - 1;
+}
+
+let pageIndicatorRaf = null;
+pagesContainer.addEventListener('scroll', () => {
+  if (pageIndicatorRaf) return;
+  pageIndicatorRaf = requestAnimationFrame(() => { pageIndicatorRaf = null; updatePageIndicator(); });
+});
+
+function goToPageOffset(delta) {
+  if (!pages.length) return;
+  const current = pickTargetPage();
+  const idx = current ? pages.findIndex(p => p.pageNum === current.pageNum) : 0;
+  const target = pages[Math.max(0, Math.min(pages.length - 1, idx + delta))];
+  if (target) target.wrapEl.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+pagePrevBtn.addEventListener('click', () => goToPageOffset(-1));
+pageNextBtn.addEventListener('click', () => goToPageOffset(1));
+
+// ---------- Hide/show toolbar (distraction-free reading) ----------
+
+toggleToolbarBtn.addEventListener('click', () => {
+  const hidden = document.body.classList.toggle('toolbar-hidden');
+  toggleToolbarBtn.textContent = hidden ? 'Show tools' : 'Hide tools';
+});
 
 // ---------- Tool switching ----------
 
@@ -401,6 +545,7 @@ deletePagesBtn.addEventListener('click', async () => {
 
     await renderAllPages();
     resetHistory();
+    updatePageIndicator();
 
     currentMode = 'edit';
     modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === 'edit'));
@@ -530,6 +675,11 @@ editorClearBtn.addEventListener('click', () => {
   updateToolButtons();
   editorWorkspace.hidden = true;
   editorUpload.hidden = false;
+  document.body.classList.remove('workspace-active');
+  document.body.classList.remove('toolbar-hidden');
+  toggleToolbarBtn.textContent = 'Hide tools';
+  zoomPercent = 100;
+  DISPLAY_WIDTH = BASE_DISPLAY_WIDTH;
   resetHistory();
   setStatus('');
 });
@@ -1819,7 +1969,7 @@ let drawCtx = signDrawCanvas.getContext('2d');
 let drawing = false;
 let lastPt = null;
 
-function openSignModal(mode) {
+async function openSignModal(mode) {
   signModalMode = mode;
   signModalTitle.textContent = mode === 'signature' ? 'Add your signature' : 'Add your initials';
   signActiveTab = 'draw';
@@ -1839,8 +1989,8 @@ function openSignModal(mode) {
     ? ''
     : "You've declined local storage in the cookie notice, so this won't be saved for reuse.";
 
-  renderSavedSignatures();
   signModal.hidden = false;
+  await renderSavedSignatures();
 }
 
 function closeSignModal() {
@@ -1934,30 +2084,86 @@ async function handleSignUploadFile(f) {
   signUploadPreview.hidden = false;
 }
 
-// Saved signatures (localStorage)
+// Saved signatures
+//
+// The desktop build persists these through the local server to a file in
+// %APPDATA%\Inkbind\signatures.json (see desktop/app.py) - not the browser's
+// localStorage - so they survive an app restart, a reinstall/update, and
+// aren't tied to whatever port the embedded server happened to bind this
+// launch. No account needed; it's just a file on this machine. The plain
+// web version has no backend to persist to, so it falls back to
+// localStorage exactly as before; desktopSignaturesUsable() probes once per
+// page load and remembers which mode applies.
+let desktopSignaturesAvailable = null;
+
+async function desktopSignaturesUsable() {
+  if (desktopSignaturesAvailable !== null) return desktopSignaturesAvailable;
+  try {
+    const res = await fetch('/api/desktop/signatures?mode=signature');
+    desktopSignaturesAvailable = res.ok;
+  } catch {
+    desktopSignaturesAvailable = false;
+  }
+  return desktopSignaturesAvailable;
+}
+
 function savedSigStorageKey() {
   return 'inkbind.saved.' + signModalMode;
 }
 function hasStorageConsent() {
   return typeof window.inkbindHasStorageConsent !== 'function' || window.inkbindHasStorageConsent();
 }
-function getSavedSignatures() {
+function getLocalSavedSignatures() {
   if (!hasStorageConsent()) return [];
   try {
     return JSON.parse(localStorage.getItem(savedSigStorageKey()) || '[]');
   } catch { return []; }
 }
-function setSavedSignatures(list) {
+function setLocalSavedSignatures(list) {
   if (!hasStorageConsent()) return;
   try { localStorage.setItem(savedSigStorageKey(), JSON.stringify(list.slice(0, 6))); } catch {}
 }
-function addSavedSignature(dataUrl) {
-  const list = getSavedSignatures();
-  list.unshift({ id: 'sig-' + Date.now(), dataUrl });
-  setSavedSignatures(list);
+
+async function getSavedSignatures() {
+  if (!hasStorageConsent()) return [];
+  if (await desktopSignaturesUsable()) {
+    try {
+      const res = await fetch(`/api/desktop/signatures?mode=${encodeURIComponent(signModalMode)}`);
+      if (res.ok) return await res.json();
+    } catch { /* fall through to localStorage */ }
+  }
+  return getLocalSavedSignatures();
 }
-function renderSavedSignatures() {
-  const list = getSavedSignatures();
+
+async function addSavedSignature(dataUrl) {
+  if (!hasStorageConsent()) return;
+  if (await desktopSignaturesUsable()) {
+    try {
+      const res = await fetch('/api/desktop/signatures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: signModalMode, dataUrl }),
+      });
+      if (res.ok) return;
+    } catch { /* fall through to localStorage */ }
+  }
+  const list = getLocalSavedSignatures();
+  list.unshift({ id: 'sig-' + Date.now(), dataUrl });
+  setLocalSavedSignatures(list);
+}
+
+async function removeSavedSignature(id) {
+  if (await desktopSignaturesUsable()) {
+    try {
+      const res = await fetch(`/api/desktop/signatures/${encodeURIComponent(id)}?mode=${encodeURIComponent(signModalMode)}`, { method: 'DELETE' });
+      if (res.ok) return;
+    } catch { /* fall through to localStorage */ }
+  }
+  setLocalSavedSignatures(getLocalSavedSignatures().filter(i => i.id !== id));
+}
+
+async function renderSavedSignatures() {
+  const list = await getSavedSignatures();
   savedSignaturesBox.hidden = list.length === 0;
   savedSignaturesList.innerHTML = '';
   list.forEach(item => {
@@ -1969,9 +2175,9 @@ function renderSavedSignatures() {
     removeBtn.className = 'saved-sig-remove';
     removeBtn.textContent = '×';
     removeBtn.title = 'Remove';
-    removeBtn.addEventListener('click', (e) => {
+    removeBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      setSavedSignatures(getSavedSignatures().filter(i => i.id !== item.id));
+      await removeSavedSignature(item.id);
       renderSavedSignatures();
     });
     thumb.appendChild(img);
@@ -2002,7 +2208,7 @@ signModalInsertBtn.addEventListener('click', async () => {
 
   if (!dataUrl) return;
 
-  if (saveSignatureCheck.checked) addSavedSignature(dataUrl);
+  if (saveSignatureCheck.checked) await addSavedSignature(dataUrl);
 
   const dims = await imageDataUrlSize(dataUrl);
   placeImageObject(signModalMode, dataUrl, dims.width, dims.height);

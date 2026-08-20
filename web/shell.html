@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inkbind</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="shell-body">
+  <div class="tab-bar">
+    <div id="tabList" class="tab-list"></div>
+    <button id="newTabBtn" class="tab-new-btn" title="Open another PDF">+</button>
+  </div>
+  <div id="tabContent" class="tab-content">
+    <div id="tabEmptyState" class="tab-empty-state">
+      <p>No PDFs open.</p>
+      <button id="tabEmptyOpenBtn" class="btn btn-primary">Open a PDF</button>
+    </div>
+  </div>
+
+  <script src="shell.js"></script>
+</body>
+</html>

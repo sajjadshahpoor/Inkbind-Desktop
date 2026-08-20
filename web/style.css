@@ -58,6 +58,42 @@ h1 {
   color: var(--primary);
 }
 
+/* Once a PDF is loaded in the editor, the marketing header (title + blurb)
+   just eats space a reader wants for the page — collapse it in favor of the
+   compact .viewer-topbar inside .editor-workspace instead. */
+body.workspace-active {
+  padding-top: 16px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+body.workspace-active .editor-app > header {
+  display: none;
+}
+
+/* The rest of the site caps .app at 1180px so text-heavy pages stay readable,
+   but a PDF viewer should use whatever width the window actually has -
+   Acrobat doesn't leave the sides idle either. */
+body.workspace-active .editor-app {
+  max-width: none;
+}
+
+body.workspace-active .pages-container {
+  max-height: 84vh;
+}
+
+/* "Hide tools" collapses the tab/tool row for a distraction-free, full-width
+   read - only the slim topbar (back link, zoom, page nav, the toggle itself)
+   stays, so there's always a way back in. */
+body.toolbar-hidden .mode-tabs,
+body.toolbar-hidden .editor-toolbar {
+  display: none;
+}
+
+body.toolbar-hidden .pages-container {
+  max-height: 90vh;
+}
+
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -874,6 +910,96 @@ h1 {
   overflow: hidden;
 }
 
+.viewer-topbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #fafafd;
+}
+
+.viewer-topbar .viewer-back {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.viewer-filename {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.viewer-spacer {
+  flex: 1;
+}
+
+.zoom-controls,
+.page-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-btn:not(:disabled):hover {
+  background: #f0f1f5;
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.zoom-select {
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12.5px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.page-indicator {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  min-width: 52px;
+  text-align: center;
+}
+
+.toolbar-toggle-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toolbar-toggle-btn:hover {
+  background: #f0f1f5;
+}
+
 .mode-tabs {
   display: flex;
   gap: 4px;
@@ -1028,6 +1154,7 @@ h1 {
 .pages-container {
   max-height: 75vh;
   overflow-y: auto;
+  scroll-behavior: smooth;
   background: #e9eaf0;
   padding: 28px 0;
   display: flex;
@@ -1724,4 +1851,138 @@ main {
   left: 0;
   right: 0;
   height: 1px;
+}
+
+/* ---- Tab shell (shell.html) ---- */
+/* A different top-level layout from the rest of the site's centered .app
+   column - full-bleed, fixed to the viewport, tab strip + iframe stack. */
+
+body.shell-body {
+  display: block;
+  padding: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 42px;
+  padding: 6px 8px 0;
+  background: #e9eaf0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab-list {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tab-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  min-width: 120px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 8px 8px 0 0;
+  background: #dcdee6;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab-item:hover {
+  background: #cfd2dc;
+}
+
+.tab-item.active {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  border: none;
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.tab-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.tab-new-btn {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 6px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tab-new-btn:hover {
+  background: #dcdee6;
+  color: var(--text);
+}
+
+.tab-content {
+  position: relative;
+  height: calc(100vh - 42px);
+  background: var(--surface);
+}
+
+.tab-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: none;
+}
+
+.tab-iframe.active {
+  display: block;
+}
+
+.tab-empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.tab-empty-state[hidden] {
+  display: none;
 }

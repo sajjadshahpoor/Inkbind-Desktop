@@ -25,6 +25,33 @@
     </div>
 
     <div id="editorWorkspace" class="editor-workspace" hidden>
+      <div class="viewer-topbar">
+        <a class="home-link viewer-back" href="index.html">&larr; All tools</a>
+        <span id="viewerFileName" class="viewer-filename"></span>
+        <div class="viewer-spacer"></div>
+        <div class="zoom-controls">
+          <button id="zoomOutBtn" class="icon-btn" title="Zoom out">&minus;</button>
+          <select id="zoomSelect" class="zoom-select" title="Zoom level">
+            <option value="50">50%</option>
+            <option value="75">75%</option>
+            <option value="100" selected>100%</option>
+            <option value="125">125%</option>
+            <option value="150">150%</option>
+            <option value="175">175%</option>
+            <option value="200">200%</option>
+            <option value="fit">Fit width</option>
+            <option value="custom" hidden>Custom</option>
+          </select>
+          <button id="zoomInBtn" class="icon-btn" title="Zoom in">+</button>
+        </div>
+        <div class="page-nav">
+          <button id="pagePrevBtn" class="icon-btn" title="Previous page">&uarr;</button>
+          <span id="pageIndicator" class="page-indicator">0 / 0</span>
+          <button id="pageNextBtn" class="icon-btn" title="Next page">&darr;</button>
+        </div>
+        <button id="toggleToolbarBtn" class="toolbar-toggle-btn" title="Hide the editing tools for a distraction-free, full-width view">Hide tools</button>
+      </div>
+
       <div class="mode-tabs">
         <button class="mode-tab active" data-mode="edit">Edit</button>
         <button class="mode-tab" data-mode="fillsign">Fill &amp; Sign</button>

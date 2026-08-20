@@ -10,14 +10,19 @@ Also acts as a PDF viewer/editor the way Explorer expects a PDF app to:
 when Windows launches this exe with a file path argument (double-click, or
 right-click -> Open with, once installed via installer/installer.iss's file
 association), that file is opened straight into the editor instead of
-showing the tool-picker home page.
+showing the tool-picker home page. Single-instance: if Inkbind is already
+running, a second launch hands its file to that instance as a new tab and
+exits rather than opening a second window (see _redirect_to_running_instance
+and shell.js).
 """
+import json
 import os
 import socket
 import sys
 import threading
 import time
 import urllib.request
+import uuid
 
 if not getattr(sys, "frozen", False):
     _SERVER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server")
@@ -27,6 +32,7 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from main import app  # noqa: E402  (server/main.py, made importable above)
+from pydantic import BaseModel  # noqa: E402
 
 import uvicorn  # noqa: E402
 import webview  # noqa: E402
@@ -59,12 +65,53 @@ if len(sys.argv) > 1 and sys.argv[1]:
 
 _ALLOWED_LOCAL_FILES = {_norm(_OPEN_PATH)} if _OPEN_PATH else set()
 
+# Files waiting to be opened as a tab in shell.html - the CLI-launched file
+# (if any) starts in this queue, and shell.html drains it with one poll right
+# after load. More can arrive later from a second launch of this exe while
+# this instance is already running (see _redirect_to_running_instance below),
+# which is what makes "open a PDF while Inkbind is already open" land as a
+# new tab in the existing window instead of a second window.
+_PENDING_TABS_LOCK = threading.Lock()
+_PENDING_TABS = [_OPEN_PATH] if _OPEN_PATH else []
 
-@app.get("/api/desktop/pending-open")
-def desktop_pending_open():
-    if _OPEN_PATH:
-        return {"path": _OPEN_PATH, "name": os.path.basename(_OPEN_PATH)}
-    return {"path": None, "name": None}
+
+@app.get("/api/desktop/ping")
+def desktop_ping():
+    return {"app": "inkbind-desktop"}
+
+
+class OpenTabIn(BaseModel):
+    path: str
+
+
+@app.post("/api/desktop/open-tab")
+def desktop_open_tab(body: OpenTabIn):
+    p = os.path.abspath(body.path)
+    if not os.path.isfile(p) or not p.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Not a PDF file")
+    _ALLOWED_LOCAL_FILES.add(_norm(p))
+    with _PENDING_TABS_LOCK:
+        _PENDING_TABS.append(p)
+    return {"ok": True}
+
+
+@app.get("/api/desktop/pending-tabs")
+def desktop_pending_tabs():
+    with _PENDING_TABS_LOCK:
+        drained, _PENDING_TABS[:] = list(_PENDING_TABS), []
+    return [{"path": p, "name": os.path.basename(p)} for p in drained]
+
+
+@app.get("/api/desktop/has-pending-tabs")
+def desktop_has_pending_tabs():
+    # Non-destructive peek (unlike pending-tabs above, which drains the
+    # queue) - every non-editor page polls this so that if a second launch
+    # hands off a file while, say, index.html or merge.html is showing, the
+    # window redirects to shell.html instead of silently sitting on a queued
+    # file forever. shell.html is the only thing that actually drains the
+    # queue, via pending-tabs.
+    with _PENDING_TABS_LOCK:
+        return {"pending": len(_PENDING_TABS) > 0}
 
 
 @app.get("/api/desktop/file")
@@ -72,6 +119,80 @@ def desktop_file(path: str):
     if _norm(path) not in _ALLOWED_LOCAL_FILES:
         raise HTTPException(status_code=403, detail="Path not permitted")
     return FileResponse(path, media_type="application/pdf")
+
+
+# Saved signatures/initials, so they carry over between documents and app
+# restarts without needing an account. Stored as one JSON file per user in
+# %APPDATA% (Roaming) rather than next to the installed exe, so they survive
+# an update or reinstall - the same place Windows apps are expected to keep
+# per-user data. This is desktop-only: the hosted web app has no backend to
+# persist to, so it keeps using localStorage (see edit.js).
+SIGNATURES_MAX_PER_MODE = 6
+SIGNATURES_MAX_DATA_URL_LEN = 2_000_000  # ~1.5MB decoded; well above any real signature
+_sig_lock = threading.Lock()
+
+
+def _signatures_path() -> str:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    directory = os.path.join(base, "Inkbind")
+    os.makedirs(directory, exist_ok=True)
+    return os.path.join(directory, "signatures.json")
+
+
+def _load_signatures() -> dict:
+    path = _signatures_path()
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_signatures(data: dict) -> None:
+    path = _signatures_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+class SavedSignatureIn(BaseModel):
+    mode: str
+    dataUrl: str
+
+
+@app.get("/api/desktop/signatures")
+def list_signatures(mode: str):
+    with _sig_lock:
+        return _load_signatures().get(mode, [])
+
+
+@app.post("/api/desktop/signatures")
+def add_signature(body: SavedSignatureIn):
+    if body.mode not in ("signature", "initials"):
+        raise HTTPException(status_code=400, detail="Invalid mode")
+    if not body.dataUrl.startswith("data:image/") or len(body.dataUrl) > SIGNATURES_MAX_DATA_URL_LEN:
+        raise HTTPException(status_code=400, detail="Invalid image data")
+    with _sig_lock:
+        data = _load_signatures()
+        items = data.get(body.mode, [])
+        items.insert(0, {"id": "sig-" + uuid.uuid4().hex[:12], "dataUrl": body.dataUrl})
+        data[body.mode] = items[:SIGNATURES_MAX_PER_MODE]
+        _save_signatures(data)
+        return data[body.mode]
+
+
+@app.delete("/api/desktop/signatures/{sig_id}")
+def delete_signature(sig_id: str, mode: str):
+    with _sig_lock:
+        data = _load_signatures()
+        items = data.get(mode, [])
+        data[mode] = [item for item in items if item.get("id") != sig_id]
+        _save_signatures(data)
+        return data[mode]
 
 
 app.mount("/", StaticFiles(directory=_resource_dir("web"), html=True), name="web")
@@ -102,12 +223,57 @@ def _wait_until_ready(url: str, timeout: float = 15.0) -> None:
             time.sleep(0.1)
 
 
+def _already_running() -> bool:
+    try:
+        with urllib.request.urlopen(f"http://{HOST}:{PREFERRED_PORT}/api/desktop/ping", timeout=0.3) as r:
+            data = json.loads(r.read().decode("utf-8"))
+            return data.get("app") == "inkbind-desktop"
+    except Exception:
+        return False
+
+
+def _foreground_existing_window() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        hwnd = ctypes.windll.user32.FindWindowW(None, "Inkbind")
+        if hwnd:
+            ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            ctypes.windll.user32.SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+
+def _redirect_to_running_instance() -> None:
+    if _OPEN_PATH:
+        try:
+            req = urllib.request.Request(
+                f"http://{HOST}:{PREFERRED_PORT}/api/desktop/open-tab",
+                data=json.dumps({"path": _OPEN_PATH}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=2)
+        except Exception:
+            pass
+    _foreground_existing_window()
+
+
 def main() -> None:
+    # Single-instance: a second launch (e.g. double-clicking another PDF
+    # while Inkbind is already open) hands its file to the running instance
+    # as a new tab and exits, instead of opening a second window.
+    if _already_running():
+        _redirect_to_running_instance()
+        return
+
     port = _free_port(PREFERRED_PORT)
     threading.Thread(target=_run_server, args=(port,), daemon=True).start()
     _wait_until_ready(f"http://{HOST}:{port}/api/health")
 
-    landing_page = "edit.html" if _OPEN_PATH else "index.html"
+    landing_page = "shell.html" if _OPEN_PATH else "index.html"
     webview.create_window(
         "Inkbind",
         f"http://{HOST}:{port}/{landing_page}",
