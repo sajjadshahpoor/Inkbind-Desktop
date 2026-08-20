@@ -15,6 +15,7 @@ running, a second launch hands its file to that instance as a new tab and
 exits rather than opening a second window (see _redirect_to_running_instance
 and shell.js).
 """
+import base64
 import json
 import os
 import socket
@@ -261,6 +262,61 @@ def _redirect_to_running_instance() -> None:
     _foreground_existing_window()
 
 
+_save_window_ref = {}  # populated with the real window after create_window() returns - see main()
+
+
+class DesktopApi:
+    """Exposed to the frontend as window.pywebview.api (see downloadBlob()
+    and findPywebviewApi() in edit.js, and shell.js). Covers the bits a bare
+    WebView2 control can't do the way a real browser or a native app would:
+    actually saving a file when "Download PDF" is clicked (a clicked
+    <a download> link doesn't reliably fire a real save here), and updating
+    the OS window title to reflect the active document like a native app.
+
+    Deliberately does NOT store the window as self.window (or set anything in
+    __init__ at all): doing either creates a reference cycle with pywebview's
+    own window->api link for the JS bridge, which hangs the whole app at
+    startup - window.create_window() never returns and the window sits
+    "Not Responding" forever. Confirmed by bisection: an api object with no
+    __init__ and no attribute pointing back to the window starts fine; the
+    moment either exists, it hangs. The module-level _save_window_ref dict
+    above avoids the object holding a direct reference to the window at all.
+    """
+
+    def save_pdf_bytes(self, base64_data: str, suggested_filename: str):
+        try:
+            data = base64.b64decode(base64_data)
+        except Exception:
+            return {"ok": False, "error": "Invalid file data"}
+
+        window = _save_window_ref.get("window")
+        if not window:
+            return {"ok": False, "error": "Window not ready"}
+
+        result = window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            save_filename=suggested_filename or "document.pdf",
+            file_types=("PDF Files (*.pdf)",),
+        )
+        if not result:
+            return {"ok": False, "canceled": True}
+
+        path = result if isinstance(result, str) else result[0]
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        return {"ok": True, "path": path}
+
+    def set_window_title(self, title: str):
+        window = _save_window_ref.get("window")
+        if window:
+            window.set_title(title or "Inkbind")
+        return {"ok": bool(window)}
+
+
 def main() -> None:
     # Single-instance: a second launch (e.g. double-clicking another PDF
     # while Inkbind is already open) hands its file to the running instance
@@ -274,13 +330,16 @@ def main() -> None:
     _wait_until_ready(f"http://{HOST}:{port}/api/health")
 
     landing_page = "shell.html" if _OPEN_PATH else "index.html"
-    webview.create_window(
+    desktop_api = DesktopApi()
+    window = webview.create_window(
         "Inkbind",
         f"http://{HOST}:{port}/{landing_page}",
         width=1320,
         height=880,
         min_size=(960, 640),
+        js_api=desktop_api,
     )
+    _save_window_ref["window"] = window
     webview.start()
 
 

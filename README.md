@@ -19,15 +19,38 @@ launches.
 The editor itself is laid out like a dedicated viewer, not a web page with a
 toolbar bolted on: opening a file collapses the marketing header, uses the
 full window width (not just a centered 1180px column), and defaults to
-fitting the page to that width. Zoom (50–200%, or exact fit-width), page
-up/down navigation, and a "Hide tools" toggle that drops down to just the
-page and a slim topbar — for reading without the editing chrome — round it
-out.
+fitting the page to that width. Zoom (50–200%, or exact fit-width) and page
+up/down navigation round it out.
+
+A PDF also opens into a clean, read-only-looking view by default — like
+Acrobat Reader — with just that slim topbar and a prominent **Edit** button;
+the tab/tool rows (Edit, Fill & Sign, Create Forms, Delete Pages, and all
+their tools) only appear once you click it, at which point the button
+becomes **Done** to drop back to viewing. This isn't just the tools being
+visually hidden: existing text genuinely isn't editable in this view (`select`
+never wins out over the reading view's forced `highlight` tool, and
+`handleTextLayerClick` refuses to start a text edit while
+`document.body.classList.contains('toolbar-hidden')`, regardless of tool
+state) — the one thing you *can* do is drag to highlight, which stays the
+active tool across multiple highlights in a row instead of reverting to
+Select the way it does once you're in the full editor (see `startBoxDrag`'s
+`nextTool`). A **Download** button lives in this view too, so a highlight can
+be saved without stepping into the full toolbar. See `setToolbarHidden()` in
+`edit.js`.
 
 Signatures and initials drawn, typed, or uploaded in the Fill & Sign modal
 can be saved for reuse (the "Save for reuse" checkbox, on by default) and
 carry over to future documents *and future launches of the app* — no account
 needed. See "Saved signatures" below for where those live.
+
+The copy throughout is written for a desktop app, not a ported website: no
+"runs in your browser" (it doesn't have one), no cookie-consent banner (there
+are no cookies, and nothing here needs a website-style consent flow), and the
+existing-text-editing feature is described as what it actually is on
+desktop — a local service that ships with the app and never leaves your
+machine, not a remote server. `privacy.html` was rewritten from scratch on
+that basis (see "Updating from Inkbind-Server" below for why these files no
+longer track the hosted version verbatim).
 
 - [`web/`](web/) — the frontend (merge, split, convert, compress, edit & sign).
   Static HTML/CSS/JS, no build step. Copied from Inkbind-Server's `web/`, with
@@ -162,6 +185,39 @@ back to `localStorage` if these endpoints aren't reachable, which is what
 keeps the plain hosted web version (no backend to write files to) working
 exactly as it did before.
 
+## Saving, window title, and other native touches
+
+"Download PDF" (both the reading view's and the full editor's) doesn't use a
+browser-style `<a download>` blob link — a bare WebView2 control doesn't
+reliably fire a real save for that the way an actual browser does, so
+clicking it silently did nothing at all in the packaged app. Instead,
+`edit.js`'s `downloadBlob()` calls `window.pywebview.api.save_pdf_bytes(...)`
+(base64-encoded bytes over the JS↔Python bridge), which is `desktop/app.py`'s
+`DesktopApi.save_pdf_bytes` — it shows a native Save As dialog and writes the
+file directly. Each tab is its own iframe (see above), and pywebview's bridge
+may only land on the top-level document, so `findPywebviewApi()` checks both
+`window.pywebview` and `window.parent.pywebview` before falling back to the
+blob-link approach, which is what keeps the plain hosted web version (no
+bridge, but real browsers *do* handle `<a download>` correctly) working
+unchanged.
+
+The same bridge also drives the window title: `DesktopApi.set_window_title`
+calls pywebview's `window.set_title(...)` so the OS title bar shows the
+active document's name ("Paris trip ticket.pdf - Inkbind") the way a native
+multi-document app would, not just the tab strip. `shell.js` updates it
+whenever the active tab changes (`updateWindowTitle()`), and standalone
+`edit.html` (reached outside any tab, via the home page's "Edit & Sign PDF"
+card) updates it directly since it *is* the whole window in that case.
+
+`DesktopApi` deliberately never stores the pywebview window as `self.window`,
+or sets anything in `__init__` at all — either one creates a reference cycle
+with pywebview's own window→api link for the JS bridge, and the whole app
+hangs at startup (`webview.create_window()` "succeeds" but the window sits
+permanently "Not Responding" — confirmed by bisecting exactly which part of
+the class triggers it). The window reference lives in a plain module-level
+dict (`_save_window_ref`) instead, populated after `create_window()` returns,
+so the api object itself never points back to the window.
+
 ## How it fits together at runtime
 
 `desktop/app.py` starts the FastAPI app from `server/main.py` in a background
@@ -173,10 +229,19 @@ Frontend and backend are always same-origin, so `edit.html` overrides
 
 ## Updating from Inkbind-Server
 
-If `web/` or `server/` change upstream in Inkbind-Server, re-copy those two
-folders here, then re-apply the two `edit.html`/`edit.js` changes described
-above (same-origin backend URL, and auto-loading a file queued by the desktop
-shell) before rebuilding.
+`server/` is still a verbatim copy of Inkbind-Server's `server/` — if that
+changes upstream, just re-copy the folder and rebuild.
+
+`web/` is no longer safe to blindly re-copy: between the tab shell, the
+reading-view-by-default editor, dynamic window titles, and rewriting every
+piece of UI copy and the whole privacy policy for a desktop app instead of a
+website, it's now a real fork rather than "the same files plus two small
+edits." Pulling in an upstream change means diffing the specific
+tool/feature that changed and porting just that, not copying the file over
+wholesale — merge.html/merge.js, split.html/split.js, etc. are the ones
+still closest to upstream (only the footer link text and
+`desktop-tab-watch.js` include differ) if you need a quick sanity check of
+how much a given file has actually diverged.
 
 ## Cost & license — free forever
 

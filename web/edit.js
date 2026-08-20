@@ -28,6 +28,7 @@ const pagePrevBtn = document.getElementById('pagePrevBtn');
 const pageNextBtn = document.getElementById('pageNextBtn');
 const pageIndicator = document.getElementById('pageIndicator');
 const toggleToolbarBtn = document.getElementById('toggleToolbarBtn');
+const viewerDownloadBtn = document.getElementById('viewerDownloadBtn');
 
 const toolButtons = Array.from(document.querySelectorAll('.tool-btn[data-tool]'));
 const PLACE_ON_CLICK = new Set(['text', 'date', 'checkmark', 'cross', 'formtext', 'formcheckbox']);
@@ -165,15 +166,22 @@ async function loadFile(f) {
   editorUpload.hidden = true;
   editorWorkspace.hidden = false;
   document.body.classList.add('workspace-active');
-  document.body.classList.remove('toolbar-hidden');
-  toggleToolbarBtn.textContent = 'Hide tools';
+  setToolbarHidden(true);
   viewerFileName.textContent = f.name || 'document.pdf';
 
   // If this page is running as one tab of shell.html, tell it what to show
   // on the tab label - covers files picked via drag/drop or the upload
-  // screen too, not just ones the shell itself opened via ?open=.
+  // screen too, not just ones the shell itself opened via ?open=. shell.js
+  // decides whether to also update the OS window title from this (only if
+  // this tab is the active one) - a background tab finishing a load
+  // shouldn't steal the title from whatever the user is actually looking at.
+  // Standalone (reached via the "Edit & Sign PDF" card, not a shell tab), we
+  // ARE the whole window, so update the title ourselves.
   if (window.parent && window.parent !== window) {
     window.parent.postMessage({ type: 'inkbind-tab-title', title: f.name || 'document.pdf' }, '*');
+  } else {
+    const api = findPywebviewApi();
+    if (api && api.set_window_title) api.set_window_title(`${f.name || 'document.pdf'} - Inkbind`);
   }
 
   // Default to fitting the page to the available width, like Acrobat does on
@@ -193,7 +201,9 @@ async function loadFile(f) {
   currentMode = 'edit';
   modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === 'edit'));
   applyModeVisibility();
-  currentTool = 'select';
+  // Reading view (the default on open - see setToolbarHidden above): only
+  // highlighting is allowed, so land on that tool instead of Select.
+  currentTool = document.body.classList.contains('toolbar-hidden') ? 'highlight' : 'select';
   updateToolButtons();
   resetHistory();
 }
@@ -397,9 +407,25 @@ pageNextBtn.addEventListener('click', () => goToPageOffset(1));
 
 // ---------- Hide/show toolbar (distraction-free reading) ----------
 
+// A PDF opens straight into a clean, read-only-looking view - like Acrobat
+// Reader - with the tab/tool rows hidden and just this one button to step
+// into editing. While hidden, the only interaction allowed is highlighting
+// (see handleTextLayerClick's guard and startBoxDrag's nextTool) - clicking
+// this button reveals the same Edit / Fill & Sign / Create Forms / Delete
+// Pages tools as before, including editing existing text; nothing about the
+// tools themselves changed, only when they're reachable.
+function setToolbarHidden(hidden) {
+  document.body.classList.toggle('toolbar-hidden', hidden);
+  toggleToolbarBtn.textContent = hidden ? 'Edit' : 'Done';
+  toggleToolbarBtn.title = hidden ? 'Show editing tools' : 'Hide editing tools and return to viewing';
+  toggleToolbarBtn.classList.toggle('primary-cta', hidden);
+}
+
 toggleToolbarBtn.addEventListener('click', () => {
-  const hidden = document.body.classList.toggle('toolbar-hidden');
-  toggleToolbarBtn.textContent = hidden ? 'Show tools' : 'Hide tools';
+  const hidden = !document.body.classList.contains('toolbar-hidden');
+  setToolbarHidden(hidden);
+  currentTool = hidden ? 'highlight' : 'select';
+  updateToolButtons();
 });
 
 // ---------- Tool switching ----------
@@ -676,8 +702,11 @@ editorClearBtn.addEventListener('click', () => {
   editorWorkspace.hidden = true;
   editorUpload.hidden = false;
   document.body.classList.remove('workspace-active');
-  document.body.classList.remove('toolbar-hidden');
-  toggleToolbarBtn.textContent = 'Hide tools';
+  setToolbarHidden(true);
+  if (!(window.parent && window.parent !== window)) {
+    const api = findPywebviewApi();
+    if (api && api.set_window_title) api.set_window_title('Inkbind');
+  }
   zoomPercent = 100;
   DISPLAY_WIDTH = BASE_DISPLAY_WIDTH;
   resetHistory();
@@ -685,6 +714,7 @@ editorClearBtn.addEventListener('click', () => {
 });
 
 editorDownloadBtn.addEventListener('click', exportPdf);
+viewerDownloadBtn.addEventListener('click', exportPdf);
 
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -918,6 +948,10 @@ async function applyServerTextEdits(bytes, objs) {
 // ---------- Existing-text editing (click text detected by pdf.js) ----------
 
 function handleTextLayerClick(e, pageNum, overlay, textLayer) {
+  // Reading view (tools hidden, before "Edit" is clicked): only highlighting
+  // is allowed, so existing text is never editable here even once the tool
+  // reverts to 'select' after placing a highlight (see startBoxDrag).
+  if (document.body.classList.contains('toolbar-hidden')) return;
   if (currentMode !== 'edit' || currentTool !== 'select') return;
   const span = e.target.closest('span');
   if (!span || !textLayer.contains(span)) return;
@@ -1100,9 +1134,15 @@ function startBoxDrag(pageNum, overlay, startX, startY, type) {
     const width = parseFloat(el.style.width);
     const height = parseFloat(el.style.height);
 
+    // Reading view: stay on the highlight tool so another drag immediately
+    // starts a new highlight - there's no toolbar to click back onto it
+    // with. Once "Edit" is clicked, revert to Select as before so you can
+    // fine-tune what you just placed.
+    const nextTool = document.body.classList.contains('toolbar-hidden') ? type : 'select';
+
     if (width < 4 || height < 4) {
       el.remove();
-      currentTool = 'select';
+      currentTool = nextTool;
       updateToolButtons();
       return;
     }
@@ -1120,7 +1160,7 @@ function startBoxDrag(pageNum, overlay, startX, startY, type) {
     attachObjectHandlers(obj, true);
     selectObject(id);
 
-    currentTool = 'select';
+    currentTool = nextTool;
     updateToolButtons();
     pushHistory();
   }
@@ -1982,12 +2022,7 @@ async function openSignModal(mode) {
   signUploadPreview.hidden = true;
   signUploadPreview.src = '';
 
-  const canSave = hasStorageConsent();
-  saveSignatureCheck.checked = canSave;
-  saveSignatureCheck.disabled = !canSave;
-  saveSignatureCheck.closest('label').title = canSave
-    ? ''
-    : "You've declined local storage in the cookie notice, so this won't be saved for reuse.";
+  saveSignatureCheck.checked = true;
 
   signModal.hidden = false;
   await renderSavedSignatures();
@@ -2872,6 +2907,7 @@ async function tryRemoveOriginalText(workDoc, pdfPages, editObjectsByPage) {
 
 async function exportPdf() {
   editorDownloadBtn.disabled = true;
+  viewerDownloadBtn.disabled = true;
   setStatus('Preparing your PDF...');
 
   try {
@@ -3038,13 +3074,13 @@ async function exportPdf() {
     }
 
     const outBytes = await workDoc.save();
-    downloadBlob(outBytes, deriveFilename());
-    setStatus('Downloaded.');
+    await downloadBlob(outBytes, deriveFilename());
   } catch (err) {
     console.error(err);
     setStatus(`Failed to export: ${err.message}`, true);
   } finally {
     editorDownloadBtn.disabled = false;
+    viewerDownloadBtn.disabled = false;
   }
 }
 
@@ -3124,7 +3160,48 @@ function deriveFilename() {
   return `${base}-edited.pdf`;
 }
 
-function downloadBlob(bytes, filename) {
+// The desktop build's window.pywebview.api (see desktop/app.py's SaveApi) is
+// how "Download PDF" actually saves a file there: a bare WebView2 control
+// doesn't reliably fire a real save the way a browser does for a clicked
+// <a download> link, so this shows a native Save As dialog and writes the
+// bytes directly instead. Each tab is its own iframe (see shell.js), and
+// pywebview's bridge may only land on the top-level document, so this checks
+// both this window and its parent before falling back to the browser-style
+// download for the plain hosted web version.
+function findPywebviewApi() {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.save_pdf_bytes) return window.pywebview.api;
+  try {
+    if (window.parent && window.parent !== window && window.parent.pywebview && window.parent.pywebview.api && window.parent.pywebview.api.save_pdf_bytes) {
+      return window.parent.pywebview.api;
+    }
+  } catch (err) {
+    // Cross-origin parent (shouldn't happen here - same origin always) or no parent.
+  }
+  return null;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function downloadBlob(bytes, filename) {
+  const api = findPywebviewApi();
+  if (api) {
+    try {
+      const result = await api.save_pdf_bytes(bytesToBase64(bytes), filename);
+      if (result && result.ok) { setStatus(`Saved to ${result.path}`); return; }
+      if (result && result.canceled) { setStatus(''); return; }
+      console.warn('Native save failed, falling back to browser download:', result && result.error);
+    } catch (err) {
+      console.warn('Native save failed, falling back to browser download:', err);
+    }
+  }
+
   const blob = new Blob([bytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3134,6 +3211,7 @@ function downloadBlob(bytes, filename) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  setStatus('Downloaded.');
 }
 
 function setStatus(message, isError = false) {

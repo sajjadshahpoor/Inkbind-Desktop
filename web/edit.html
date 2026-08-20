@@ -11,7 +11,7 @@
     <header>
       <a class="home-link" href="index.html">&larr; All tools</a>
       <h1>Edit &amp; Sign PDF</h1>
-      <p class="subtitle">Add text, sign, initial, date-stamp, whiteout, highlight, draw and stamp your PDF, then download. Everything here stays in your browser, except editing text that's already in the PDF — that uses Inkbind's own server to preserve the original font. See our <a href="privacy.html">Privacy Policy</a>.</p>
+      <p class="subtitle">Add text, sign, initial, date-stamp, whiteout, highlight, draw and stamp your PDF, then download. Everything here runs on your own computer, including editing text that's already in the PDF — Inkbind's built-in local service preserves the original font without your file ever leaving your device. See our <a href="privacy.html">Privacy Policy</a>.</p>
     </header>
 
     <div id="editorUpload" class="dropzone">
@@ -49,7 +49,8 @@
           <span id="pageIndicator" class="page-indicator">0 / 0</span>
           <button id="pageNextBtn" class="icon-btn" title="Next page">&darr;</button>
         </div>
-        <button id="toggleToolbarBtn" class="toolbar-toggle-btn" title="Hide the editing tools for a distraction-free, full-width view">Hide tools</button>
+        <button id="viewerDownloadBtn" class="toolbar-toggle-btn" title="Download PDF, including any highlights">Download</button>
+        <button id="toggleToolbarBtn" class="toolbar-toggle-btn primary-cta" title="Show editing tools">Edit</button>
       </div>
 
       <div class="mode-tabs">
@@ -160,7 +161,7 @@
       <p class="footer-line">
         &copy; 2026 The Inkbind. All rights reserved.
         <span class="footer-sep">&middot;</span>
-        <a href="privacy.html">Privacy &amp; Cookie Policy</a>
+        <a href="privacy.html">Privacy Policy</a>
         <span class="footer-sep">&middot;</span>
         Designed &amp; Developed by <a href="https://www.linkedin.com/in/sajjadshahpoor" target="_blank" rel="noopener noreferrer">Sajjad</a>
       </p>
@@ -241,6 +242,5 @@
     }
   </script>
   <script src="edit.js"></script>
-  <script src="cookie-consent.js"></script>
 </body>
 </html>

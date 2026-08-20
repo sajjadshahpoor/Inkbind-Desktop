@@ -58,6 +58,18 @@ function setActiveTab(id) {
     t.iframeEl.classList.toggle('active', active);
     t.tabEl.classList.toggle('active', active);
   });
+  updateWindowTitle();
+}
+
+// Mirrors the active tab's document name into the OS window title, the way
+// a native multi-document app would (Acrobat, most editors, ...) - not just
+// the tab strip. window.pywebview.api only exists in the desktop build.
+function updateWindowTitle() {
+  if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.set_window_title) return;
+  const tab = tabs.find((t) => t.id === activeId);
+  const label = tab ? tab.labelEl.textContent : '';
+  const title = label && label !== 'New tab' ? `${label} - Inkbind` : 'Inkbind';
+  window.pywebview.api.set_window_title(title);
 }
 
 function closeTab(id) {
@@ -69,7 +81,7 @@ function closeTab(id) {
   if (activeId === id) {
     const next = tabs[idx] || tabs[idx - 1];
     if (next) setActiveTab(next.id);
-    else activeId = null;
+    else { activeId = null; updateWindowTitle(); }
   }
   updateEmptyState();
 }
@@ -90,6 +102,7 @@ window.addEventListener('message', (e) => {
   if (tab) {
     tab.labelEl.textContent = e.data.title;
     tab.labelEl.title = e.data.title;
+    if (tab.id === activeId) updateWindowTitle();
   }
 });
 

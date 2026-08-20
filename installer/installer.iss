@@ -3,7 +3,7 @@
 ;   "C:\Users\sajja\AppData\Local\Programs\Inno Setup 6\ISCC.exe" installer\installer.iss
 
 #define MyAppName "Inkbind"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"
 
