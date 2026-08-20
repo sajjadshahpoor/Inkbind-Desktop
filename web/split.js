@@ -131,10 +131,12 @@ singleResultModal.addEventListener('click', (e) => {
   if (e.target === singleResultModal) closeSingleModal();
 });
 
-singleModalDownloadBtn.addEventListener('click', () => {
+singleModalDownloadBtn.addEventListener('click', async () => {
   if (lastSingleResultBytes) {
-    downloadBlob(lastSingleResultBytes, lastSingleResultFilename);
-    setStatus(`Downloaded ${lastSingleResultFilename}.`);
+    const result = await downloadBlob(lastSingleResultBytes, lastSingleResultFilename);
+    if (!(result && result.canceled)) {
+      setStatus(`Saved ${lastSingleResultFilename}.`);
+    }
   }
   closeSingleModal();
 });
@@ -150,15 +152,17 @@ multiModalDownloadBtn.addEventListener('click', async () => {
   multiModalDownloadBtn.disabled = true;
   multiModalDownloadBtn.textContent = 'Zipping…';
   try {
-    await downloadZip(lastMultiResultFiles, `${baseNameOf(sourceFile.name)}_split.zip`);
-    setStatus(`Downloaded ${lastMultiResultFiles.length} files as a zip.`);
+    const result = await downloadZip(lastMultiResultFiles, `${baseNameOf(sourceFile.name)}_split.zip`);
+    if (!(result && result.canceled)) {
+      setStatus(`Saved ${lastMultiResultFiles.length} files as a zip.`);
+    }
     closeMultiModal();
   } catch (err) {
     console.error(err);
     setStatus(`Failed to build zip: ${err.message}`, true);
   } finally {
     multiModalDownloadBtn.disabled = false;
-    multiModalDownloadBtn.textContent = 'Download all (.zip)';
+    multiModalDownloadBtn.textContent = 'Save all (.zip)';
   }
 });
 
@@ -968,7 +972,7 @@ async function runAction() {
       lastSingleResultFilename = `${baseNameOf(sourceFile.name)}_extracted.pdf`;
       singleModalSubtitle.textContent = isEncrypted
         ? 'This PDF is password-protected, so pages were rendered as images to preserve their content.'
-        : 'Check every page before downloading. Go back if something looks wrong.';
+        : 'Check every page before saving. Go back if something looks wrong.';
       singleModalSubtitle.classList.toggle('warning', isEncrypted);
       setStatus('');
       await openSingleResultModal(bytes);
@@ -977,7 +981,7 @@ async function runAction() {
       const bytes = await buildHalfSplitPdf();
       lastSingleResultBytes = bytes;
       lastSingleResultFilename = `${baseNameOf(sourceFile.name)}_split-in-half.pdf`;
-      singleModalSubtitle.textContent = 'Check every page before downloading. Go back if something looks wrong.';
+      singleModalSubtitle.textContent = 'Check every page before saving. Go back if something looks wrong.';
       singleModalSubtitle.classList.remove('warning');
       setStatus('');
       await openSingleResultModal(bytes);
@@ -1096,7 +1100,7 @@ async function openMultiResultModal(files) {
       <div class="result-file-info">
         <div class="result-file-name" title="${file.name}">${file.name}</div>
         <div class="result-file-meta">${file.pageCount} page${file.pageCount === 1 ? '' : 's'} &middot; ${formatBytes(file.bytes.byteLength)}</div>
-        <button type="button" class="result-file-download">Download</button>
+        <button type="button" class="result-file-download">Save</button>
       </div>
     `;
     card.querySelector('.result-file-download').addEventListener('click', () => downloadBlob(file.bytes, file.name));
@@ -1130,15 +1134,8 @@ function closeMultiModal() {
 async function downloadZip(files, zipName) {
   const zip = new JSZip();
   for (const f of files) zip.file(f.name, f.bytes);
-  const blob = await zip.generateAsync({ type: 'blob' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = zipName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  return inkbindSaveFile(bytes, zipName, 'application/zip');
 }
 
 // ---------------------------------------------------------------------------
@@ -1262,16 +1259,8 @@ function dataUrlToUint8Array(dataUrl) {
   return bytes;
 }
 
-function downloadBlob(bytes, filename) {
-  const blob = new Blob([bytes], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function downloadBlob(bytes, filename) {
+  return inkbindSaveFile(bytes, filename, 'application/pdf');
 }
 
 function setStatus(message, isError = false) {

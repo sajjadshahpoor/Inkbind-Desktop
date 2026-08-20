@@ -117,10 +117,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !resultModal.hidden) closeResultModal();
 });
 
-resultModalDownloadBtn.addEventListener('click', () => {
+resultModalDownloadBtn.addEventListener('click', async () => {
   if (lastResultBytes) {
-    downloadBlob(lastResultBytes, lastResultFilename, 'application/pdf');
-    setStatus(`Downloaded ${lastResultFilename}.`);
+    const result = await downloadBlob(lastResultBytes, lastResultFilename, 'application/pdf');
+    if (!(result && result.canceled)) {
+      setStatus(`Saved ${lastResultFilename}.`);
+    }
   }
   closeResultModal();
 });
@@ -605,7 +607,7 @@ async function openResultModal(bytes, filename) {
   lastResultFilename = filename;
   resultGrid.innerHTML = '';
   resultModal.hidden = false;
-  resultModalSubtitle.textContent = 'Check every page before downloading. Go back if something looks wrong.';
+  resultModalSubtitle.textContent = 'Check every page before saving. Go back if something looks wrong.';
 
   const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
   const cards = [];
@@ -655,16 +657,8 @@ function dataUrlToUint8Array(dataUrl) {
   return bytes;
 }
 
-function downloadBlob(bytes, filename, mime = 'application/octet-stream') {
-  const blob = new Blob([bytes], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function downloadBlob(bytes, filename, mime = 'application/octet-stream') {
+  return inkbindSaveFile(bytes, filename, mime);
 }
 
 function setStatus(message, isError = false) {

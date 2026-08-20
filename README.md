@@ -31,12 +31,25 @@ visually hidden: existing text genuinely isn't editable in this view (`select`
 never wins out over the reading view's forced `highlight` tool, and
 `handleTextLayerClick` refuses to start a text edit while
 `document.body.classList.contains('toolbar-hidden')`, regardless of tool
-state) — the one thing you *can* do is drag to highlight, which stays the
-active tool across multiple highlights in a row instead of reverting to
-Select the way it does once you're in the full editor (see `startBoxDrag`'s
-`nextTool`). A **Download** button lives in this view too, so a highlight can
-be saved without stepping into the full toolbar. See `setToolbarHidden()` in
-`edit.js`.
+state) — the one thing you *can* do is select text to highlight it, which
+stays the active tool across multiple highlights in a row instead of
+reverting to Select the way it does once you're in the full editor (see the
+`mouseup` handler right after `startBoxDrag` for how the highlight is
+created, and its `nextTool` logic for the tool-stays-active behavior). A
+**Save** button lives in this view too, so a highlight can be saved without
+stepping into the full toolbar. See `setToolbarHidden()` in `edit.js`.
+
+Highlighting snaps to the actual text, like Acrobat's highlighter, instead of
+drawing an arbitrary rectangle: the highlight tool makes pdf.js's per-page
+text layer (invisible, glyph-aligned spans it already renders for text
+selection/search) mouse-interactive by swapping `pointer-events` between it
+and the page overlay, so a click-drag becomes a native browser text
+selection. On `mouseup`, `range.getClientRects()` turns that selection into
+one tightly-fitted highlight rectangle per visual line (handling wrapped and
+multi-line selections for free), each resolved to the right page via
+`document.elementFromPoint()`. The resulting objects share the exact same
+shape as the old drag-rectangle highlights, so undo/redo, serialization, and
+zoom-rescaling all work unchanged.
 
 Signatures and initials drawn, typed, or uploaded in the Fill & Sign modal
 can be saved for reuse (the "Save for reuse" checkbox, on by default) and
@@ -187,19 +200,29 @@ exactly as it did before.
 
 ## Saving, window title, and other native touches
 
-"Download PDF" (both the reading view's and the full editor's) doesn't use a
-browser-style `<a download>` blob link — a bare WebView2 control doesn't
-reliably fire a real save for that the way an actual browser does, so
-clicking it silently did nothing at all in the packaged app. Instead,
-`edit.js`'s `downloadBlob()` calls `window.pywebview.api.save_pdf_bytes(...)`
-(base64-encoded bytes over the JS↔Python bridge), which is `desktop/app.py`'s
-`DesktopApi.save_pdf_bytes` — it shows a native Save As dialog and writes the
-file directly. Each tab is its own iframe (see above), and pywebview's bridge
-may only land on the top-level document, so `findPywebviewApi()` checks both
-`window.pywebview` and `window.parent.pywebview` before falling back to the
-blob-link approach, which is what keeps the plain hosted web version (no
-bridge, but real browsers *do* handle `<a download>` correctly) working
-unchanged.
+Every tool's result button says **Save**, not **Download** — this is a
+desktop app, so there's nothing to "download" from. That's not just a label
+change: a bare WebView2 control doesn't reliably fire a real save for a
+clicked browser-style `<a download>` blob link the way an actual browser
+does, so before this was fixed, clicking it silently did nothing at all in
+the packaged app.
+
+The fix is `web/desktop-save.js`, shared by every tool page (`edit.html`,
+`merge.html`, `split.html`, `convert.html`, `compress.html`, `to-pdf.html`).
+Its `inkbindSaveFile(bytes, filename, mime)` calls
+`window.pywebview.api.save_file_bytes(...)` (base64-encoded bytes over the
+JS↔Python bridge), which is `desktop/app.py`'s `DesktopApi.save_file_bytes`
+— it infers a file-type filter from the filename's extension (`_SAVE_FILE_TYPE_LABELS`,
+covering PDF, ZIP, DOCX, XLSX, PPTX, JPEG, PNG, TXT, HTML), shows a native
+Save As dialog, and writes the file directly. Each tab is its own iframe (see
+above), and pywebview's bridge may only land on the top-level document, so
+`findPywebviewApi()` checks both `window.pywebview` and
+`window.parent.pywebview` before falling back to a blob-link download, which
+is what keeps the plain hosted web version (no bridge, but real browsers *do*
+handle `<a download>` correctly) working unchanged. Every tool's own
+`downloadBlob()`/`downloadFileBlob()` helper is now a thin wrapper around
+`inkbindSaveFile` — kept under their original names so call sites didn't need
+to change.
 
 The same bridge also drives the window title: `DesktopApi.set_window_title`
 calls pywebview's `window.set_title(...)` so the OS title bar shows the

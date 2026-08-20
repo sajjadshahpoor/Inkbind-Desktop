@@ -11,7 +11,7 @@
     <header>
       <a class="home-link" href="index.html">&larr; All tools</a>
       <h1>Edit &amp; Sign PDF</h1>
-      <p class="subtitle">Add text, sign, initial, date-stamp, whiteout, highlight, draw and stamp your PDF, then download. Everything here runs on your own computer, including editing text that's already in the PDF — Inkbind's built-in local service preserves the original font without your file ever leaving your device. See our <a href="privacy.html">Privacy Policy</a>.</p>
+      <p class="subtitle">Add text, sign, initial, date-stamp, whiteout, highlight, draw and stamp your PDF, then save. Everything here runs on your own computer, including editing text that's already in the PDF — Inkbind's built-in local service preserves the original font without your file ever leaving your device. See our <a href="privacy.html">Privacy Policy</a>.</p>
     </header>
 
     <div id="editorUpload" class="dropzone">
@@ -49,7 +49,7 @@
           <span id="pageIndicator" class="page-indicator">0 / 0</span>
           <button id="pageNextBtn" class="icon-btn" title="Next page">&darr;</button>
         </div>
-        <button id="viewerDownloadBtn" class="toolbar-toggle-btn" title="Download PDF, including any highlights">Download</button>
+        <button id="viewerDownloadBtn" class="toolbar-toggle-btn" title="Save PDF, including any highlights">Save</button>
         <button id="toggleToolbarBtn" class="toolbar-toggle-btn primary-cta" title="Show editing tools">Edit</button>
       </div>
 
@@ -140,7 +140,7 @@
         <div class="toolbar-spacer"></div>
 
         <button id="editorClearBtn" class="btn btn-secondary">Start over</button>
-        <button id="editorDownloadBtn" class="btn btn-primary">Download PDF</button>
+        <button id="editorDownloadBtn" class="btn btn-primary">Save PDF</button>
       </div>
 
       <div id="pagesContainer" class="pages-container"></div>
@@ -241,6 +241,7 @@
       window.INKBIND_SERVER_URL = location.origin;
     }
   </script>
+  <script src="desktop-save.js"></script>
   <script src="edit.js"></script>
 </body>
 </html>

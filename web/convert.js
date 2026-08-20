@@ -112,15 +112,17 @@ imageModalDownloadBtn.addEventListener('click', async () => {
     const zip = new JSZip();
     for (const img of lastImageResults) zip.file(img.name, img.bytes);
     const blob = await zip.generateAsync({ type: 'blob' });
-    downloadFileBlob(blob, `${baseNameOf(sourceFile.name)}_images.zip`);
-    setStatus(`Downloaded ${lastImageResults.length} images as a zip.`);
+    const result = await downloadFileBlob(blob, `${baseNameOf(sourceFile.name)}_images.zip`);
+    if (!(result && result.canceled)) {
+      setStatus(`Saved ${lastImageResults.length} images as a zip.`);
+    }
     closeImageModal();
   } catch (err) {
     console.error(err);
     setStatus(`Failed to build zip: ${err.message}`, true);
   } finally {
     imageModalDownloadBtn.disabled = false;
-    imageModalDownloadBtn.textContent = 'Download all (.zip)';
+    imageModalDownloadBtn.textContent = 'Save all (.zip)';
   }
 });
 
@@ -431,8 +433,8 @@ async function runJpgConversion() {
   }
 
   if (images.length === 1) {
-    downloadBlob(images[0].bytes, images[0].name, 'image/jpeg');
-    setStatus(`Downloaded ${images[0].name}.`);
+    const result = await downloadBlob(images[0].bytes, images[0].name, 'image/jpeg');
+    if (!(result && result.canceled)) setStatus(`Saved ${images[0].name}.`);
   } else {
     setStatus('');
     openImageResultModal(images);
@@ -449,8 +451,8 @@ async function runTextConversion() {
     parts.push(textIncludeMarkers ? `--- Page ${i + 1} ---\n${pageText}` : pageText);
   }
   const bytes = new TextEncoder().encode(parts.join('\n\n'));
-  downloadBlob(bytes, `${base}.txt`, 'text/plain');
-  setStatus(`Downloaded ${base}.txt.`);
+  const result = await downloadBlob(bytes, `${base}.txt`, 'text/plain');
+  if (!(result && result.canceled)) setStatus(`Saved ${base}.txt.`);
 }
 
 async function runWordConversion() {
@@ -481,8 +483,8 @@ async function runWordConversion() {
 
   const doc = new Document({ sections: [{ children }] });
   const blob = await Packer.toBlob(doc);
-  downloadFileBlob(blob, `${base}.docx`);
-  setStatus(`Downloaded ${base}.docx.`);
+  const result = await downloadFileBlob(blob, `${base}.docx`);
+  if (!(result && result.canceled)) setStatus(`Saved ${base}.docx.`);
 }
 
 async function runExcelConversion() {
@@ -497,8 +499,8 @@ async function runExcelConversion() {
   }
 
   const wbArray = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  downloadBlob(new Uint8Array(wbArray), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  setStatus(`Downloaded ${base}.xlsx.`);
+  const result = await downloadBlob(new Uint8Array(wbArray), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  if (!(result && result.canceled)) setStatus(`Saved ${base}.xlsx.`);
 }
 
 async function runPptConversion() {
@@ -522,8 +524,8 @@ async function runPptConversion() {
   }
 
   const blob = await pptx.write({ outputType: 'blob' });
-  downloadFileBlob(blob, `${base}.pptx`);
-  setStatus(`Downloaded ${base}.pptx.`);
+  const result = await downloadFileBlob(blob, `${base}.pptx`);
+  if (!(result && result.canceled)) setStatus(`Saved ${base}.pptx.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -544,7 +546,7 @@ function openImageResultModal(images) {
       <div class="result-file-info">
         <div class="result-file-name" title="${img.name}">${img.name}</div>
         <div class="result-file-meta">${formatBytes(img.bytes.byteLength)}</div>
-        <button type="button" class="result-file-download">Download</button>
+        <button type="button" class="result-file-download">Save</button>
       </div>
     `;
     card.querySelector('.result-file-download').addEventListener('click', () => downloadBlob(img.bytes, img.name, 'image/jpeg'));
@@ -655,20 +657,13 @@ function dataUrlToUint8Array(dataUrl) {
   return bytes;
 }
 
-function downloadBlob(bytes, filename, mime = 'application/octet-stream') {
-  const blob = new Blob([bytes], { type: mime });
-  downloadFileBlob(blob, filename);
+async function downloadBlob(bytes, filename, mime = 'application/octet-stream') {
+  return inkbindSaveFile(bytes, filename, mime);
 }
 
-function downloadFileBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function downloadFileBlob(blob, filename) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return inkbindSaveFile(bytes, filename, blob.type);
 }
 
 function setStatus(message, isError = false) {

@@ -80,10 +80,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !resultModal.hidden) closeResultModal();
 });
 
-resultModalDownloadBtn.addEventListener('click', () => {
+resultModalDownloadBtn.addEventListener('click', async () => {
   if (lastResultBytes) {
-    downloadBlob(lastResultBytes, lastResultFilename, 'application/pdf');
-    setStatus(`Downloaded ${lastResultFilename}.`);
+    const result = await downloadBlob(lastResultBytes, lastResultFilename, 'application/pdf');
+    if (!(result && result.canceled)) {
+      setStatus(`Saved ${lastResultFilename}.`);
+    }
   }
   closeResultModal();
 });
@@ -464,16 +466,8 @@ function dataUrlToUint8Array(dataUrl) {
   return bytes;
 }
 
-function downloadBlob(bytes, filename, mime = 'application/pdf') {
-  const blob = new Blob([bytes], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function downloadBlob(bytes, filename, mime = 'application/pdf') {
+  return inkbindSaveFile(bytes, filename, mime);
 }
 
 function setStatus(message, isError = false) {

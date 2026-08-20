@@ -70,17 +70,18 @@
         <h2>Compression result</h2>
         <button id="resultModalCloseBtn" class="modal-close" aria-label="Close">&times;</button>
       </div>
-      <p id="resultModalSubtitle" class="modal-subtitle">Check every page before downloading. Go back if something looks wrong.</p>
+      <p id="resultModalSubtitle" class="modal-subtitle">Check every page before saving. Go back if something looks wrong.</p>
       <div id="resultGrid" class="page-grid modal-grid"></div>
       <div class="modal-footer">
         <button id="resultModalBackBtn" class="btn btn-secondary">Back to editing</button>
-        <button id="resultModalDownloadBtn" class="btn btn-primary">Download PDF</button>
+        <button id="resultModalDownloadBtn" class="btn btn-primary">Save PDF</button>
       </div>
     </div>
   </div>
 
   <script src="lib/pdf-lib.min.js"></script>
   <script src="lib/pdf.min.js"></script>
+  <script src="desktop-save.js"></script>
   <script src="compress.js"></script>
   <script src="desktop-tab-watch.js"></script>
 </body>

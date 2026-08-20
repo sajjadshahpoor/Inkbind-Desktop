@@ -781,11 +781,14 @@ function handleOverlayMouseDown(e, pageNum, overlay) {
     return;
   }
 
-  if (currentTool === 'whiteout' || currentTool === 'highlight') {
+  if (currentTool === 'whiteout') {
     e.preventDefault();
     startBoxDrag(pageNum, overlay, startX, startY, currentTool);
     return;
   }
+  // 'highlight' isn't handled here: the overlay has pointer-events:none while
+  // that tool is active (see style.css), so drags land on the text layer
+  // instead and become a real text selection - see createHighlightsFromSelection.
 
   if (currentTool === 'draw') {
     e.preventDefault();
@@ -1098,6 +1101,8 @@ function startTextEdit(span, pageNum, overlay) {
 
 // ---------- Whiteout / Highlight (drag rectangle) ----------
 
+// Whiteout only now - highlight is a real text selection (see
+// createHighlightsFromSelection below), not an arbitrary drag rectangle.
 function startBoxDrag(pageNum, overlay, startX, startY, type) {
   const defaults = toolDefaults[type];
   const el = document.createElement('div');
@@ -1107,10 +1112,6 @@ function startBoxDrag(pageNum, overlay, startX, startY, type) {
   el.style.width = '0px';
   el.style.height = '0px';
   el.style.background = defaults.color;
-  if (type === 'highlight') {
-    el.style.opacity = HIGHLIGHT_OPACITY;
-    el.style.mixBlendMode = 'multiply';
-  }
   overlay.appendChild(el);
 
   function onMove(ev) {
@@ -1168,6 +1169,76 @@ function startBoxDrag(pageNum, overlay, startX, startY, type) {
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
 }
+
+// ---------- Highlight (real text selection, like Acrobat's highlighter) ----------
+//
+// Unlike whiteout (an arbitrary drag rectangle), the highlight tool only
+// ever covers actual text. While it's active, the page overlay goes
+// pointer-events:none and the text layer becomes interactive (see
+// style.css's .tool-highlight rules), so a drag is a normal browser text
+// selection instead of a box-drag - dragging over an area with no text
+// selects nothing and creates no highlight, matching Acrobat's highlighter.
+// On mouseup, the selection's getClientRects() - one rect per visual line,
+// so a wrapped multi-line selection is handled for free - becomes one
+// highlight object per line, positioned exactly over that line of text.
+document.addEventListener('mouseup', () => {
+  if (currentTool !== 'highlight') return;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (range.collapsed) return;
+
+  const rects = Array.from(range.getClientRects()).filter(r => r.width > 1 && r.height > 1);
+  selection.removeAllRanges();
+  if (!rects.length) return;
+
+  const defaults = toolDefaults.highlight;
+  const created = [];
+
+  for (const rect of rects) {
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    const wrapEl = hit && hit.closest ? hit.closest('.page-wrap') : null;
+    const pageInfo = wrapEl ? pages.find(p => p.wrapEl === wrapEl) : null;
+    if (!pageInfo) continue;
+
+    const overlayRect = pageInfo.overlayEl.getBoundingClientRect();
+    const x = rect.left - overlayRect.left;
+    const y = rect.top - overlayRect.top;
+    const width = rect.width;
+    const height = rect.height;
+
+    const id = 'obj-' + (++objectCounter);
+    const el = document.createElement('div');
+    el.className = 'edit-object edit-highlight';
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.style.width = width + 'px';
+    el.style.height = height + 'px';
+    el.style.background = defaults.color;
+    el.style.opacity = HIGHLIGHT_OPACITY;
+    el.style.mixBlendMode = 'multiply';
+    el.dataset.id = id;
+    addResizeHandles(el);
+    pageInfo.overlayEl.appendChild(el);
+
+    const obj = { id, pageNum: pageInfo.pageNum, type: 'highlight', x, y, width, height, color: defaults.color, el };
+    objects.push(obj);
+    attachObjectHandlers(obj, true);
+    created.push(obj);
+  }
+
+  if (!created.length) return;
+
+  selectObject(created[created.length - 1].id);
+  // Reading view: stay on the highlight tool for the next drag, same as
+  // whiteout's nextTool above - there's no toolbar to switch back with.
+  const viewMode = document.body.classList.contains('toolbar-hidden');
+  currentTool = viewMode ? 'highlight' : 'select';
+  updateToolButtons();
+  pushHistory();
+});
 
 // ---------- Checkmark / Cross ----------
 
@@ -3160,58 +3231,14 @@ function deriveFilename() {
   return `${base}-edited.pdf`;
 }
 
-// The desktop build's window.pywebview.api (see desktop/app.py's SaveApi) is
-// how "Download PDF" actually saves a file there: a bare WebView2 control
-// doesn't reliably fire a real save the way a browser does for a clicked
-// <a download> link, so this shows a native Save As dialog and writes the
-// bytes directly instead. Each tab is its own iframe (see shell.js), and
-// pywebview's bridge may only land on the top-level document, so this checks
-// both this window and its parent before falling back to the browser-style
-// download for the plain hosted web version.
-function findPywebviewApi() {
-  if (window.pywebview && window.pywebview.api && window.pywebview.api.save_pdf_bytes) return window.pywebview.api;
-  try {
-    if (window.parent && window.parent !== window && window.parent.pywebview && window.parent.pywebview.api && window.parent.pywebview.api.save_pdf_bytes) {
-      return window.parent.pywebview.api;
-    }
-  } catch (err) {
-    // Cross-origin parent (shouldn't happen here - same origin always) or no parent.
-  }
-  return null;
-}
-
-function bytesToBase64(bytes) {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
+// findPywebviewApi/inkbindSaveFile live in desktop-save.js (shared by every
+// tool page) - see that file for why a native Save As dialog is needed at
+// all instead of a plain <a download> link.
 async function downloadBlob(bytes, filename) {
-  const api = findPywebviewApi();
-  if (api) {
-    try {
-      const result = await api.save_pdf_bytes(bytesToBase64(bytes), filename);
-      if (result && result.ok) { setStatus(`Saved to ${result.path}`); return; }
-      if (result && result.canceled) { setStatus(''); return; }
-      console.warn('Native save failed, falling back to browser download:', result && result.error);
-    } catch (err) {
-      console.warn('Native save failed, falling back to browser download:', err);
-    }
-  }
-
-  const blob = new Blob([bytes], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  setStatus('Downloaded.');
+  const result = await inkbindSaveFile(bytes, filename, 'application/pdf');
+  if (result && result.ok && result.path) { setStatus(`Saved to ${result.path}`); return; }
+  if (result && result.canceled) { setStatus(''); return; }
+  setStatus('Saved.');
 }
 
 function setStatus(message, isError = false) {

@@ -1014,9 +1014,9 @@ body.toolbar-hidden .pages-container {
   background: var(--primary-hover);
 }
 
-/* The reading view's own Download button - so a highlight can be saved
+/* The reading view's own Save button - so a highlight can be saved
    without stepping into the (already reachable via Edit) full toolbar,
-   which has its own Download button. Redundant once tools are shown, so
+   which has its own Save button. Redundant once tools are shown, so
    hidden then. */
 body:not(.toolbar-hidden) #viewerDownloadBtn {
   display: none;
@@ -1191,13 +1191,25 @@ body:not(.toolbar-hidden) #viewerDownloadBtn {
 }
 
 .pages-container.tool-whiteout .page-overlay,
-.pages-container.tool-highlight .page-overlay,
 .pages-container.tool-draw .page-overlay,
 .pages-container.tool-line .page-overlay,
 .pages-container.tool-arrow .page-overlay,
 .pages-container.tool-checkmark .page-overlay,
 .pages-container.tool-cross .page-overlay {
   cursor: crosshair;
+}
+
+/* Highlight only ever covers actual text (like Acrobat's highlighter, not a
+   free rectangle): the overlay steps out of the way so a drag becomes a
+   real text selection on the layer below instead of a box-drag - see
+   createHighlightsFromSelection in edit.js. */
+.pages-container.tool-highlight .page-overlay {
+  pointer-events: none;
+}
+
+.pages-container.tool-highlight .text-layer span {
+  pointer-events: auto;
+  cursor: text;
 }
 
 .page-wrap {

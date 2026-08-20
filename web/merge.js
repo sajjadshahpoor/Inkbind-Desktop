@@ -107,10 +107,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !mergePreviewModal.hidden) closeMergePreview();
 });
 
-modalDownloadBtn.addEventListener('click', () => {
+modalDownloadBtn.addEventListener('click', async () => {
   if (lastMergedBytes) {
-    downloadBlob(lastMergedBytes, lastMergedFilename);
-    setStatus(`Downloaded. Merged ${lastMergedPageCount} page${lastMergedPageCount === 1 ? '' : 's'}.`);
+    const result = await downloadBlob(lastMergedBytes, lastMergedFilename);
+    if (!(result && result.canceled)) {
+      setStatus(`Saved. Merged ${lastMergedPageCount} page${lastMergedPageCount === 1 ? '' : 's'}.`);
+    }
   }
   closeMergePreview();
 });
@@ -669,7 +671,7 @@ async function runActiveModeMerge() {
       modalSubtitle.textContent = `${[...rasterizedFiles].join(', ')} ${rasterizedFiles.size === 1 ? 'is' : 'are'} password-protected, so ${rasterizedFiles.size === 1 ? 'its' : 'their'} pages were rendered as images to make sure the content still shows up. Everything else was merged normally.`;
       modalSubtitle.classList.add('warning');
     } else {
-      modalSubtitle.textContent = 'Check every page before downloading. Go back if something looks wrong.';
+      modalSubtitle.textContent = 'Check every page before saving. Go back if something looks wrong.';
       modalSubtitle.classList.remove('warning');
     }
 
@@ -792,16 +794,8 @@ function closeMergePreview() {
   mergePreviewGrid.innerHTML = '';
 }
 
-function downloadBlob(bytes, filename) {
-  const blob = new Blob([bytes], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+async function downloadBlob(bytes, filename) {
+  return inkbindSaveFile(bytes, filename, 'application/pdf');
 }
 
 function setStatus(message, isError = false) {

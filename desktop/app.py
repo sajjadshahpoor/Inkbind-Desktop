@@ -265,13 +265,28 @@ def _redirect_to_running_instance() -> None:
 _save_window_ref = {}  # populated with the real window after create_window() returns - see main()
 
 
+_SAVE_FILE_TYPE_LABELS = {
+    ".pdf": "PDF Files",
+    ".zip": "ZIP Files",
+    ".docx": "Word Documents",
+    ".xlsx": "Excel Workbooks",
+    ".pptx": "PowerPoint Presentations",
+    ".jpg": "JPEG Images",
+    ".jpeg": "JPEG Images",
+    ".png": "PNG Images",
+    ".txt": "Text Files",
+    ".html": "HTML Files",
+}
+
+
 class DesktopApi:
-    """Exposed to the frontend as window.pywebview.api (see downloadBlob()
-    and findPywebviewApi() in edit.js, and shell.js). Covers the bits a bare
-    WebView2 control can't do the way a real browser or a native app would:
-    actually saving a file when "Download PDF" is clicked (a clicked
-    <a download> link doesn't reliably fire a real save here), and updating
-    the OS window title to reflect the active document like a native app.
+    """Exposed to the frontend as window.pywebview.api (see
+    inkbindSaveFile()/findPywebviewApi() in desktop-save.js, used by every
+    tool page, and shell.js). Covers the bits a bare WebView2 control can't
+    do the way a real browser or a native app would: actually saving a file
+    when "Save" is clicked (a clicked <a download> link doesn't reliably
+    fire a real save here), and updating the OS window title to reflect the
+    active document like a native app.
 
     Deliberately does NOT store the window as self.window (or set anything in
     __init__ at all): doing either creates a reference cycle with pywebview's
@@ -283,7 +298,7 @@ class DesktopApi:
     above avoids the object holding a direct reference to the window at all.
     """
 
-    def save_pdf_bytes(self, base64_data: str, suggested_filename: str):
+    def save_file_bytes(self, base64_data: str, suggested_filename: str):
         try:
             data = base64.b64decode(base64_data)
         except Exception:
@@ -293,10 +308,18 @@ class DesktopApi:
         if not window:
             return {"ok": False, "error": "Window not ready"}
 
+        suggested_filename = suggested_filename or "document"
+        ext = os.path.splitext(suggested_filename)[1].lower()
+        if ext:
+            label = _SAVE_FILE_TYPE_LABELS.get(ext, f"{ext[1:].upper()} Files")
+            file_types = (f"{label} (*{ext})",)
+        else:
+            file_types = ()
+
         result = window.create_file_dialog(
             webview.FileDialog.SAVE,
-            save_filename=suggested_filename or "document.pdf",
-            file_types=("PDF Files (*.pdf)",),
+            save_filename=suggested_filename,
+            file_types=file_types,
         )
         if not result:
             return {"ok": False, "canceled": True}
