@@ -85,6 +85,8 @@ const undoBtn = document.getElementById('undoBtn');
 const redoBtn = document.getElementById('redoBtn');
 const editorClearBtn = document.getElementById('editorClearBtn');
 const editorDownloadBtn = document.getElementById('editorDownloadBtn');
+const editorPrintBtn = document.getElementById('editorPrintBtn');
+const viewerPrintBtn = document.getElementById('viewerPrintBtn');
 const imageFileInput = document.getElementById('imageFileInput');
 
 const toolDefaults = {
@@ -715,6 +717,8 @@ editorClearBtn.addEventListener('click', () => {
 
 editorDownloadBtn.addEventListener('click', exportPdf);
 viewerDownloadBtn.addEventListener('click', exportPdf);
+editorPrintBtn.addEventListener('click', printDocument);
+viewerPrintBtn.addEventListener('click', printDocument);
 
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -2976,13 +2980,11 @@ async function tryRemoveOriginalText(workDoc, pdfPages, editObjectsByPage) {
 
 // ---------- Export ----------
 
-async function exportPdf() {
-  editorDownloadBtn.disabled = true;
-  viewerDownloadBtn.disabled = true;
-  setStatus('Preparing your PDF...');
-
-  try {
-    let bytes = await file.arrayBuffer();
+// Builds the final PDF bytes with every edit baked in - shared by Save (which
+// writes these bytes to disk) and Print (which renders these exact bytes so
+// the printed pages match what Save would have written).
+async function buildFinalPdfBytes() {
+  let bytes = await file.arrayBuffer();
 
     // Style-preserving text edits go through Inkbind Server, and must happen before pdf-lib
     // touches the file at all — the server needs the ORIGINAL bytes to find and reuse each
@@ -3144,7 +3146,16 @@ async function exportPdf() {
       }
     }
 
-    const outBytes = await workDoc.save();
+  return await workDoc.save();
+}
+
+async function exportPdf() {
+  editorDownloadBtn.disabled = true;
+  viewerDownloadBtn.disabled = true;
+  setStatus('Preparing your PDF...');
+
+  try {
+    const outBytes = await buildFinalPdfBytes();
     await downloadBlob(outBytes, deriveFilename());
   } catch (err) {
     console.error(err);
@@ -3152,6 +3163,35 @@ async function exportPdf() {
   } finally {
     editorDownloadBtn.disabled = false;
     viewerDownloadBtn.disabled = false;
+  }
+}
+
+// inkbindPrintPdfBytes() (renders pages + calls window.print()) lives in the
+// shared pdf-print.js - see that file for why. The one thing specific to
+// this being a shell.html tab: WebView2 prints whichever frame is actually
+// top-level, regardless of which frame's script called window.print(), so a
+// tab can't just print itself - it has to hand the bytes to shell.js and let
+// IT build the print container and call print() in its own document.
+async function printDocument() {
+  editorPrintBtn.disabled = true;
+  viewerPrintBtn.disabled = true;
+  setStatus('Preparing to print...');
+
+  try {
+    const outBytes = await buildFinalPdfBytes();
+    if (window.parent && window.parent !== window) {
+      const buf = outBytes.buffer.slice(outBytes.byteOffset, outBytes.byteOffset + outBytes.byteLength);
+      window.parent.postMessage({ type: 'inkbind-print', bytes: buf }, '*', [buf]);
+    } else {
+      await inkbindPrintPdfBytes(outBytes);
+    }
+    setStatus('');
+  } catch (err) {
+    console.error(err);
+    setStatus(`Failed to print: ${err.message}`, true);
+  } finally {
+    editorPrintBtn.disabled = false;
+    viewerPrintBtn.disabled = false;
   }
 }
 

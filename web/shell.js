@@ -97,12 +97,24 @@ tabEmptyOpenBtn.addEventListener('click', () => createTab(null, null));
 // files picked via drag/drop inside the tab, not just ones opened via the
 // ?open= URL param), so the tab label reflects what's actually open.
 window.addEventListener('message', (e) => {
-  if (!e.data || e.data.type !== 'inkbind-tab-title') return;
-  const tab = tabs.find((t) => t.iframeEl.contentWindow === e.source);
-  if (tab) {
-    tab.labelEl.textContent = e.data.title;
-    tab.labelEl.title = e.data.title;
-    if (tab.id === activeId) updateWindowTitle();
+  if (!e.data) return;
+
+  if (e.data.type === 'inkbind-tab-title') {
+    const tab = tabs.find((t) => t.iframeEl.contentWindow === e.source);
+    if (tab) {
+      tab.labelEl.textContent = e.data.title;
+      tab.labelEl.title = e.data.title;
+      if (tab.id === activeId) updateWindowTitle();
+    }
+    return;
+  }
+
+  // A tab's Print button ends up here - see the comment at the top of
+  // pdf-print.js for why printing has to happen in this, the top-level
+  // document, instead of inside the tab's own iframe.
+  if (e.data.type === 'inkbind-print') {
+    inkbindPrintPdfBytes(new Uint8Array(e.data.bytes)).catch((err) => console.error('Print failed:', err));
+    return;
   }
 });
 

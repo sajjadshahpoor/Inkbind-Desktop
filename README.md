@@ -224,6 +224,41 @@ handle `<a download>` correctly) working unchanged. Every tool's own
 `inkbindSaveFile` — kept under their original names so call sites didn't need
 to change.
 
+A **Print** button sits next to Save in both the editor's reading view and
+full toolbar, so printing never requires opening the file in another app —
+Inkbind is the print source, the same way Acrobat is when you print from
+inside it. `printDocument()` (`edit.js`) builds the exact same final PDF
+bytes as Save (`buildFinalPdfBytes()`, shared by both), then hands them to
+`inkbindPrintPdfBytes()` in the shared `pdf-print.js`, which renders every
+page to an image via pdf.js, drops those into a `#printContainer` element,
+and calls the standard `window.print()` — a dedicated `@media print`
+stylesheet in `style.css` hides everything else on the page and breaks after
+each page image. Printing the *final* bytes rather than the live on-screen
+DOM means the printed output always matches what Save would have written,
+regardless of the current zoom level.
+
+Each page prints at its own true physical size (like Acrobat's "Actual
+Size"), only shrinking pages too big for the paper — not stretched to fill
+the page width — because doing the latter breaks the moment a page's aspect
+ratio doesn't match the paper's: an A4 page (taller and narrower than
+Letter) scaled to fill a Letter-paper's width ends up too *tall* for it,
+spilling the overflow onto a second, blank-looking sheet.
+
+A tab is an `<iframe>` inside `shell.html` (see below), and WebView2 always
+prints whichever frame is actually top-level regardless of which frame's
+script calls `window.print()` — so a tab can't just print itself; calling
+`window.print()` from inside one, before this was accounted for, silently
+printed `shell.html`'s own near-empty tab-bar layout instead of the PDF.
+`printDocument()` detects this (`window.parent !== window`) and hands the
+bytes to `shell.js` over `postMessage` instead, which runs
+`inkbindPrintPdfBytes()` in its own, actually-top-level document. Standalone
+`edit.html` (reached outside any tab) has no such parent frame and prints
+directly.
+
+However it gets there, `window.print()` opens WebView2's native,
+Chromium-based print dialog — printer selection, page range, copies, layout,
+and color, the same categories of options as Acrobat's own print dialog.
+
 The same bridge also drives the window title: `DesktopApi.set_window_title`
 calls pywebview's `window.set_title(...)` so the OS title bar shows the
 active document's name ("Paris trip ticket.pdf - Inkbind") the way a native

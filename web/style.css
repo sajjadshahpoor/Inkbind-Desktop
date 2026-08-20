@@ -1014,11 +1014,12 @@ body.toolbar-hidden .pages-container {
   background: var(--primary-hover);
 }
 
-/* The reading view's own Save button - so a highlight can be saved
-   without stepping into the (already reachable via Edit) full toolbar,
-   which has its own Save button. Redundant once tools are shown, so
-   hidden then. */
-body:not(.toolbar-hidden) #viewerDownloadBtn {
+/* The reading view's own Save/Print buttons - so a highlight can be saved or
+   the document printed without stepping into the (already reachable via
+   Edit) full toolbar, which has its own Save/Print buttons. Redundant once
+   tools are shown, so hidden then. */
+body:not(.toolbar-hidden) #viewerDownloadBtn,
+body:not(.toolbar-hidden) #viewerPrintBtn {
   display: none;
 }
 
@@ -1961,4 +1962,50 @@ body.shell-body {
 
 .tab-empty-state[hidden] {
   display: none;
+}
+
+/* Print - see printPdfBytes() in edit.js. #printContainer holds one
+   .print-page per page (rendered from the final, edits-baked-in PDF), kept
+   out of the normal layout entirely and only shown for the print stylesheet
+   below, so it can never affect on-screen layout. */
+#printContainer {
+  display: none;
+}
+
+@media print {
+  /* A real margin, not 0 - when the print dialog's Scale is set to "Actual
+     size" (no auto-shrink-to-fit), content sized to the *full* page bleeds
+     past the printer's actual printable area (always slightly smaller than
+     the paper, and further reduced by the header/footer band Chromium
+     reserves), which pushes the overflowing sliver onto a second, blank-
+     looking page - one extra blank page per content page. */
+  @page {
+    margin: 0.4in;
+  }
+
+  body > *:not(#printContainer) {
+    display: none !important;
+  }
+
+  #printContainer {
+    display: block !important;
+  }
+
+  /* Each page image is sized explicitly (in real inches, by pdf-print.js) to
+     its own true physical size, capped to fit - not stretched to fill the
+     page - so it's centered here rather than filling the .print-page box. */
+  #printContainer .print-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    break-after: page;
+  }
+
+  #printContainer .print-page:last-child {
+    break-after: auto;
+  }
+
+  #printContainer .print-page img {
+    display: block;
+  }
 }
