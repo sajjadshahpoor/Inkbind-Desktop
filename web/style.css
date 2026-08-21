@@ -223,7 +223,28 @@ body.toolbar-hidden .editor-toolbar {
 }
 
 body.toolbar-hidden .pages-container {
-  max-height: 82vh;
+  max-height: 84vh;
+}
+
+/* The site footer (copyright/privacy links) is marketing chrome for
+   browsing the app's other pages - while actually reading a document it's
+   just wasted vertical space with nothing a reader needs, so it collapses
+   to a thin hover-reveal sliver the same way shell.html's own toolbar/tab
+   strip does (see .shell-chrome-top), rather than sitting permanently open
+   at roughly Acrobat's own footer-doesn't-exist size. Scoped to
+   toolbar-hidden specifically (not all of workspace-active) since edit
+   mode's own toolbar/mode-rail already leave little room for it to matter
+   there, and this hasn't been tested against that layout. */
+body.workspace-active.toolbar-hidden .site-footer {
+  overflow: hidden;
+  max-height: 6px;
+  padding-top: 0;
+  transition: max-height 0.2s ease, padding-top 0.2s ease;
+}
+
+body.workspace-active.toolbar-hidden .site-footer:hover {
+  max-height: 60px;
+  padding-top: 20px;
 }
 
 .tool-grid {
@@ -2078,6 +2099,33 @@ body.shell-body {
   height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+/* Collapses to a thin sliver while reading a document (body.shell-reading,
+   toggled by shell.js's updateShellToolbar() whenever the active tab has a
+   file loaded and isn't in edit mode) and expands back on hover, the way
+   Acrobat's Read Mode hides its toolbar/tab strip to maximize page space
+   but keeps a hover-reveal strip so it's never actually gone. Left alone
+   (always fully visible) outside reading - editing a document, or no file
+   loaded at all, both still want the toolbar reachable without a hover
+   dance. A plain max-height transition is enough since .tab-content is a
+   flex:1 sibling in this column - it grows into the reclaimed space
+   automatically as this shrinks, no JS resize logic needed. */
+.shell-chrome-top {
+  flex-shrink: 0;
+  overflow: hidden;
+  max-height: 200px;
+  transition: max-height 0.2s ease;
+}
+
+body.shell-reading .shell-chrome-top {
+  max-height: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+body.shell-reading .shell-chrome-top:hover {
+  max-height: 200px;
+  border-bottom: none;
 }
 
 .shell-topbar {

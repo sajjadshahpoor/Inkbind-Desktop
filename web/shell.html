@@ -44,19 +44,21 @@
   </nav>
 
   <div class="shell-main">
-    <div class="shell-topbar">
-      <span class="shell-topbar-brand">Inkbind</span>
-      <div class="viewer-spacer"></div>
-      <button id="shellOpenBtn" class="toolbar-toggle-btn" title="Open a PDF">Open</button>
-      <button id="shellPrintBtn" class="toolbar-toggle-btn" title="Print" disabled>Print</button>
-      <button id="shellSaveBtn" class="toolbar-toggle-btn" title="Save PDF, including any highlights" disabled>Save</button>
-      <div class="viewer-topbar-sep"></div>
-      <button id="shellEditToggleBtn" class="toolbar-toggle-btn primary-cta" title="Show editing tools" disabled>Edit</button>
-    </div>
+    <div id="shellChromeTop" class="shell-chrome-top">
+      <div class="shell-topbar">
+        <span class="shell-topbar-brand">Inkbind</span>
+        <div class="viewer-spacer"></div>
+        <button id="shellOpenBtn" class="toolbar-toggle-btn" title="Open a PDF">Open</button>
+        <button id="shellPrintBtn" class="toolbar-toggle-btn" title="Print" disabled>Print</button>
+        <button id="shellSaveBtn" class="toolbar-toggle-btn" title="Save PDF, including any highlights" disabled>Save</button>
+        <div class="viewer-topbar-sep"></div>
+        <button id="shellEditToggleBtn" class="toolbar-toggle-btn primary-cta" title="Show editing tools" disabled>Edit</button>
+      </div>
 
-    <div class="tab-bar">
-      <div id="tabList" class="tab-list"></div>
-      <button id="newTabBtn" class="tab-new-btn" title="Open another PDF">+</button>
+      <div class="tab-bar">
+        <div id="tabList" class="tab-list"></div>
+        <button id="newTabBtn" class="tab-new-btn" title="Open another PDF">+</button>
+      </div>
     </div>
     <div id="tabContent" class="tab-content">
       <div id="tabEmptyState" class="tab-empty-state">

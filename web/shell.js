@@ -94,6 +94,12 @@ function updateShellToolbar() {
   shellEditToggleBtn.textContent = readingMode ? 'Edit' : 'Done';
   shellEditToggleBtn.title = readingMode ? 'Show editing tools' : 'Hide editing tools and return to viewing';
   shellEditToggleBtn.classList.toggle('primary-cta', readingMode);
+
+  // Collapses the toolbar/tab strip down to a hover-reveal sliver while
+  // actually reading a document (see .shell-chrome-top in style.css) - not
+  // when there's no file loaded (nothing to read yet) or while editing
+  // (deliberate actions there want the toolbar reachable without a hover).
+  document.body.classList.toggle('shell-reading', hasFile && readingMode);
 }
 
 // Mirrors the active tab's document name into the OS window title, the way
