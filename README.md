@@ -170,15 +170,13 @@ That handoff only reaches the window, though — not necessarily whatever page
 is currently showing in it. If the window was last on `index.html` (the
 default when Inkbind is launched with no file) or one of the other tool
 pages, that page has no idea a file just got queued. Every one of those
-pages (not `edit.html` — see below) loads `desktop-tab-watch.js`, which
-polls a separate, non-destructive `GET /api/desktop/has-pending-tabs` and
-redirects to `shell.html` the moment it sees something waiting; `shell.js`
-then drains the real queue via `pending-tabs` as usual. `edit.html` is left
-out of this on purpose: it's reachable standalone (the "Edit & Sign PDF"
-card on the home page, outside any tab), and redirecting a page that might
-have an unsaved document loaded would discard it without warning. A file
-handed to a standalone `edit.html` just waits queued until the user
-navigates to a watched page.
+pages loads `desktop-tab-watch.js`, which polls a separate, non-destructive
+`GET /api/desktop/has-pending-tabs` and redirects to `shell.html` the moment
+it sees something waiting; `shell.js` then drains the real queue via
+`pending-tabs` as usual. `edit.html` doesn't need this script at all: it's
+never reached as a standalone top-level page — every path in ("Edit & Sign
+PDF" on the home page, file association, second-launch handoff) goes through
+`shell.html`, and `edit.html` only ever loads as one tab's iframe inside it.
 
 ## Saved signatures
 
@@ -249,23 +247,77 @@ prints whichever frame is actually top-level regardless of which frame's
 script calls `window.print()` — so a tab can't just print itself; calling
 `window.print()` from inside one, before this was accounted for, silently
 printed `shell.html`'s own near-empty tab-bar layout instead of the PDF.
-`printDocument()` detects this (`window.parent !== window`) and hands the
-bytes to `shell.js` over `postMessage` instead, which runs
-`inkbindPrintPdfBytes()` in its own, actually-top-level document. Standalone
-`edit.html` (reached outside any tab) has no such parent frame and prints
-directly.
+`printDocument()` detects this (`window.parent !== window`, always true now
+that `edit.html` only ever runs as a tab's iframe) and hands the bytes to
+`shell.js` over `postMessage` instead, which runs `inkbindPrintPdfBytes()` in
+its own, actually-top-level document.
 
 However it gets there, `window.print()` opens WebView2's native,
 Chromium-based print dialog — printer selection, page range, copies, layout,
 and color, the same categories of options as Acrobat's own print dialog.
 
+## Toolbar and in-app updates
+
+The shared top bar lives in `shell.html` — the one true top-level window —
+not in `edit.html`, since `edit.html` only ever runs "headless" as one tab's
+iframe (see "Tabs and multiple documents" above) and would otherwise
+duplicate the bar once per tab and render it below the tab strip instead of
+above it. It's laid out like Acrobat's own toolbar: **Open, Print, Save**,
+then a divider, then a **Help** menu, then the reading/edit toggle, all wired
+up in `shell.js`. Print/Save/the toggle reach directly into the active tab's
+iframe (same-origin, so `tab.iframeEl.contentWindow.printDocument()` etc.
+just works) and reflect that tab's state via `getTabState()`, which the
+iframe's `edit.js` also pushes proactively through
+`notifyShellOfStateChange() -> window.parent.updateShellToolbar()` whenever a
+file loads or the reading/edit mode changes.
+
+Open calls `DesktopApi.pick_pdf_file()` for a native file dialog and hands the
+result to `createTab()` — the same mechanism used for double-click/second-launch
+handoff — so opening a file always adds a new tab, the way Acrobat's Open does,
+rather than replacing whatever tab is currently active.
+
+App updates live under **Help > Check for Updates**, not as a bare "Update"
+button next to Open/Print/Save — sitting there, it read as if it might act on
+the open file rather than the app itself, the same confusion Acrobat avoids
+by tucking its own update check under Help instead of the main toolbar.
+`shellHelpBtn`/`shellHelpMenu` (`shell.html`) are a minimal dropdown (no full
+menu bar elsewhere in the app, so this is the one menu Inkbind has); clicking
+outside it or pressing Escape closes it, same as any native menu.
+
+Update itself checks GitHub for a newer release and installs it without the
+user downloading and running the installer by hand.
+`DesktopApi.check_for_update()` (`desktop/app.py`) hits
+`api.github.com/repos/<repo>/releases/latest`, compares its `tag_name`
+against `APP_VERSION` (a constant in `app.py` — there's no single source of
+truth shared with `installer.iss`'s `MyAppVersion`, so both need bumping
+together on every release), and returns whether a newer one exists plus the
+`.exe` asset's download URL. `shell.js` runs this once on load to badge the
+Help button (a small red dot) and relabel the menu item ("Update to vX.Y.Z
+available") if one's found — it has to live in the shell rather than in any
+one tab's `edit.js` since it must work even with zero tabs open — and again
+whenever the menu item is clicked: confirms with the user first (showing the
+new version number), then calls `DesktopApi.install_update(downloadUrl)`,
+which downloads the installer to a temp file and launches it with
+`/VERYSILENT /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`.
+
+Notably, `install_update()` never tries to close *this* running process
+itself — `installer.iss`'s `[Setup]` section sets `CloseApplications=yes` and
+`RestartApplications=yes`, so Inno Setup's Restart Manager integration closes
+the running exe (no prompt, since the file being replaced is a file Restart
+Manager can see is in use), installs over it, and reopens it automatically.
+This also means a normal manual reinstall over a running instance behaves
+the same way.
+
 The same bridge also drives the window title: `DesktopApi.set_window_title`
 calls pywebview's `window.set_title(...)` so the OS title bar shows the
 active document's name ("Paris trip ticket.pdf - Inkbind") the way a native
-multi-document app would, not just the tab strip. `shell.js` updates it
-whenever the active tab changes (`updateWindowTitle()`), and standalone
-`edit.html` (reached outside any tab, via the home page's "Edit & Sign PDF"
-card) updates it directly since it *is* the whole window in that case.
+multi-document app would, not just the tab strip. `shell.js` is the only
+thing that ever calls it, whenever the active tab changes
+(`updateWindowTitle()`) or a tab's `edit.js` posts a new label via the same
+`inkbind-tab-title` message the tab strip itself reads — a background tab
+finishing a load updates its own tab label but doesn't steal the title from
+whatever the user is actually looking at, since `updateWindowTitle()` only
+acts on the currently active tab.
 
 `DesktopApi` deliberately never stores the pywebview window as `self.window`,
 or sets anything in `__init__` at all — either one creates a reference cycle

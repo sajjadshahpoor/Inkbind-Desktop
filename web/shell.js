@@ -11,6 +11,14 @@ const newTabBtn = document.getElementById('newTabBtn');
 const tabEmptyState = document.getElementById('tabEmptyState');
 const tabEmptyOpenBtn = document.getElementById('tabEmptyOpenBtn');
 
+const shellOpenBtn = document.getElementById('shellOpenBtn');
+const shellPrintBtn = document.getElementById('shellPrintBtn');
+const shellSaveBtn = document.getElementById('shellSaveBtn');
+const shellHelpBtn = document.getElementById('shellHelpBtn');
+const shellHelpMenu = document.getElementById('shellHelpMenu');
+const shellCheckUpdateBtn = document.getElementById('shellCheckUpdateBtn');
+const shellEditToggleBtn = document.getElementById('shellEditToggleBtn');
+
 let tabs = []; // { id, iframeEl, tabEl, labelEl }
 let activeId = null;
 let tabCounter = 0;
@@ -59,6 +67,36 @@ function setActiveTab(id) {
     t.tabEl.classList.toggle('active', active);
   });
   updateWindowTitle();
+  updateShellToolbar();
+}
+
+function activeTabWindow() {
+  const tab = tabs.find((t) => t.id === activeId);
+  return tab ? tab.iframeEl.contentWindow : null;
+}
+
+// Reflects the active tab's document state (loaded? in edit mode?) onto the
+// one shared toolbar - called whenever the active tab changes here, and by
+// a tab's own edit.js (via notifyShellOfStateChange -> window.updateShellToolbar,
+// same-origin so it can reach straight in) whenever that state changes,
+// e.g. a file finishes loading or Edit/Done is toggled.
+function updateShellToolbar() {
+  const w = activeTabWindow();
+  let state = null;
+  if (w) {
+    try { state = w.getTabState(); } catch { state = null; }
+  }
+  const hasFile = !!(state && state.hasFile);
+  shellPrintBtn.disabled = !hasFile;
+  shellSaveBtn.disabled = !hasFile;
+  shellEditToggleBtn.disabled = !hasFile;
+
+  // No file -> Edit/Done is meaningless, so always show "Edit" (disabled)
+  // rather than whatever the empty tab's default toolbar-hidden state is.
+  const readingMode = !hasFile || state.readingMode;
+  shellEditToggleBtn.textContent = readingMode ? 'Edit' : 'Done';
+  shellEditToggleBtn.title = readingMode ? 'Show editing tools' : 'Hide editing tools and return to viewing';
+  shellEditToggleBtn.classList.toggle('primary-cta', readingMode);
 }
 
 // Mirrors the active tab's document name into the OS window title, the way
@@ -81,7 +119,7 @@ function closeTab(id) {
   if (activeId === id) {
     const next = tabs[idx] || tabs[idx - 1];
     if (next) setActiveTab(next.id);
-    else { activeId = null; updateWindowTitle(); }
+    else { activeId = null; updateWindowTitle(); updateShellToolbar(); }
   }
   updateEmptyState();
 }
@@ -92,6 +130,132 @@ function updateEmptyState() {
 
 newTabBtn.addEventListener('click', () => createTab(null, null));
 tabEmptyOpenBtn.addEventListener('click', () => createTab(null, null));
+
+// ---------- Shared toolbar ----------
+
+// Unlike edit.js's old loadFile() (replaces the current tab's document),
+// Open always lands in a brand-new tab, the way Acrobat's Open does -
+// pick_pdf_file() just returns a path, and createTab() is the same,
+// already-correct mechanism used for double-click/second-launch handoff.
+async function openFileViaPicker() {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.pick_pdf_file) {
+    try {
+      const result = await api.pick_pdf_file();
+      if (result && result.ok) createTab(result.path, result.name);
+    } catch (err) {
+      console.error('Open failed:', err);
+    }
+    return;
+  }
+  // Hosted-web fallback: no native dialog, so open a blank tab with its own
+  // drag/drop or upload-file dropzone instead.
+  createTab(null, null);
+}
+
+shellOpenBtn.addEventListener('click', openFileViaPicker);
+
+shellPrintBtn.addEventListener('click', () => {
+  const w = activeTabWindow();
+  if (w && w.printDocument) w.printDocument();
+});
+
+shellSaveBtn.addEventListener('click', () => {
+  const w = activeTabWindow();
+  if (w && w.exportPdf) w.exportPdf();
+});
+
+shellEditToggleBtn.addEventListener('click', () => {
+  const w = activeTabWindow();
+  if (w && w.toggleEditMode) w.toggleEditMode();
+});
+
+// ---------- Help menu (Update lives here) ----------
+// A bare "Update" button next to Open/Print/Save reads as if it might act on
+// the open file, not the app itself - confusing next to file actions that
+// really do act on the current document. Tucking the app-update action under
+// a Help menu, the way Acrobat puts "Check for Updates" under its Help menu
+// rather than on the main toolbar, keeps "update the software" visually and
+// semantically separate from "do something to this file". Lives here (not in
+// edit.js) because it has to work regardless of how many tabs are open -
+// Update is part of the app shell, not any one document.
+
+function openHelpMenu() {
+  shellHelpMenu.hidden = false;
+  shellHelpBtn.setAttribute('aria-expanded', 'true');
+}
+
+function closeHelpMenu() {
+  shellHelpMenu.hidden = true;
+  shellHelpBtn.setAttribute('aria-expanded', 'false');
+}
+
+shellHelpBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (shellHelpMenu.hidden) openHelpMenu();
+  else closeHelpMenu();
+});
+
+document.addEventListener('click', (e) => {
+  if (!shellHelpMenu.hidden && !shellHelpMenu.contains(e.target) && e.target !== shellHelpBtn) {
+    closeHelpMenu();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !shellHelpMenu.hidden) closeHelpMenu();
+});
+
+let latestUpdateInfo = null;
+
+async function checkForUpdate(announce) {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.check_for_update) {
+    if (announce) alert('Updates are only available in the installed desktop app.');
+    return;
+  }
+  const result = await api.check_for_update();
+  if (!result.ok) {
+    if (announce) alert(`Couldn't check for updates: ${result.error}`);
+    return;
+  }
+  latestUpdateInfo = result;
+  shellHelpBtn.classList.toggle('update-available', result.available);
+  shellCheckUpdateBtn.textContent = result.available
+    ? `Update to ${result.latest} available`
+    : 'Check for Updates';
+  if (announce && !result.available) alert('Inkbind is up to date.');
+}
+
+async function checkForUpdateAndInstall() {
+  closeHelpMenu();
+
+  if (!latestUpdateInfo || !latestUpdateInfo.available) {
+    await checkForUpdate(true);
+  }
+  if (!latestUpdateInfo || !latestUpdateInfo.available) return;
+
+  const confirmed = confirm(
+    `Inkbind ${latestUpdateInfo.latest} is available (you have ${latestUpdateInfo.current}). ` +
+    `Update now? Inkbind will close and reopen automatically.`
+  );
+  if (!confirmed) return;
+
+  shellHelpBtn.disabled = true;
+  const result = await window.pywebview.api.install_update(latestUpdateInfo.downloadUrl);
+  if (!result.ok) {
+    shellHelpBtn.disabled = false;
+    alert(`Update failed: ${result.error}`);
+  }
+  // On success the installer closes and relaunches this app shortly, so
+  // there's nothing further to do here.
+}
+
+shellCheckUpdateBtn.addEventListener('click', checkForUpdateAndInstall);
+
+// Quiet check on load so the badge dot can show up without the user having
+// to open the Help menu first.
+checkForUpdate(false);
 
 // A tab's edit.js posts this once a file finishes loading in it (covers
 // files picked via drag/drop inside the tab, not just ones opened via the

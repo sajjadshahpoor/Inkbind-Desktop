@@ -18,8 +18,11 @@ and shell.js).
 import base64
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -40,6 +43,23 @@ import webview  # noqa: E402
 
 HOST = "127.0.0.1"
 PREFERRED_PORT = 8000
+
+# Keep in sync with installer/installer.iss's MyAppVersion - there's no
+# single source of truth shared between the Inno Setup script and the
+# Python app, so both need bumping together on every release.
+APP_VERSION = "1.6.0"
+GITHUB_REPO = "sajjadshahpoor/Inkbind-Desktop"
+
+
+def _parse_version(v: str):
+    """'v1.6.0' -> (1, 6, 0), for tuple comparison. Non-numeric segments (a
+    stray suffix like '-beta') fall back to 0 rather than raising, since this
+    only ever needs to answer "is latest newer than current"."""
+    parts = []
+    for p in v.strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
 
 
 def _resource_dir(name: str) -> str:
@@ -333,11 +353,91 @@ class DesktopApi:
 
         return {"ok": True, "path": path}
 
+    def pick_pdf_file(self):
+        """Native Open dialog for shell.js's shared Open button - unlike
+        loadFile() in edit.js (which replaces the current tab's document),
+        the picked path is handed back here so shell.js can open it in a
+        brand-new tab via createTab(), the same way Acrobat's Open always
+        adds a tab rather than replacing whichever one is active.
+        """
+        window = _save_window_ref.get("window")
+        if not window:
+            return {"ok": False, "error": "Window not ready"}
+
+        result = window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            file_types=("PDF Files (*.pdf)",),
+        )
+        if not result:
+            return {"ok": False, "canceled": True}
+
+        path = result if isinstance(result, str) else result[0]
+        if not os.path.isfile(path) or not path.lower().endswith(".pdf"):
+            return {"ok": False, "error": "Not a PDF file"}
+
+        _ALLOWED_LOCAL_FILES.add(_norm(path))
+        return {"ok": True, "path": path, "name": os.path.basename(path)}
+
     def set_window_title(self, title: str):
         window = _save_window_ref.get("window")
         if window:
             window.set_title(title or "Inkbind")
         return {"ok": bool(window)}
+
+    def get_app_version(self):
+        return {"version": APP_VERSION}
+
+    def check_for_update(self):
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                headers={"User-Agent": "InkbindDesktop", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as r:
+                release = json.loads(r.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        latest_tag = release.get("tag_name", "")
+        download_url = next(
+            (a.get("browser_download_url") for a in release.get("assets", [])
+             if a.get("name", "").lower().endswith(".exe")),
+            None,
+        )
+        if not download_url:
+            return {"ok": False, "error": "No installer found in the latest release"}
+
+        return {
+            "ok": True,
+            "current": APP_VERSION,
+            "latest": latest_tag,
+            "available": _parse_version(latest_tag) > _parse_version(APP_VERSION),
+            "downloadUrl": download_url,
+        }
+
+    def install_update(self, download_url: str):
+        try:
+            installer_path = os.path.join(tempfile.gettempdir(), "InkbindDesktop-Setup-update.exe")
+            req = urllib.request.Request(download_url, headers={"User-Agent": "InkbindDesktop"})
+            with urllib.request.urlopen(req, timeout=60) as r, open(installer_path, "wb") as f:
+                shutil.copyfileobj(r, f)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        # /CLOSEAPPLICATIONS and /RESTARTAPPLICATIONS make Inno Setup's Restart
+        # Manager integration close this running exe (no prompt, since the
+        # [Setup] section also sets CloseApplications=yes) so the file isn't
+        # locked, install over it, then relaunch it - this process doesn't need
+        # to (and shouldn't try to) close itself; the installer handles that.
+        try:
+            subprocess.Popen(
+                [installer_path, "/VERYSILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                close_fds=True,
+            )
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+        return {"ok": True}
 
 
 def main() -> None:

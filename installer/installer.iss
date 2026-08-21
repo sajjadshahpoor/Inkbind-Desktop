@@ -3,7 +3,7 @@
 ;   "C:\Users\sajja\AppData\Local\Programs\Inno Setup 6\ISCC.exe" installer\installer.iss
 
 #define MyAppName "Inkbind"
-#define MyAppVersion "1.5.0"
+#define MyAppVersion "1.6.0"
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"
 
@@ -25,6 +25,13 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; Lets the in-app Update button (desktop/app.py's DesktopApi.install_update)
+; run this installer silently while Inkbind is still running: Restart
+; Manager closes the running exe (no prompt) so its file isn't locked, then
+; reopens it once the new version is installed. Also applies to a normal
+; manual reinstall over a running instance.
+CloseApplications=yes
+RestartApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

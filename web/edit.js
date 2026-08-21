@@ -20,15 +20,12 @@ const editorWorkspace = document.getElementById('editorWorkspace');
 const pagesContainer = document.getElementById('pagesContainer');
 const editorStatus = document.getElementById('editorStatus');
 
-const viewerFileName = document.getElementById('viewerFileName');
 const zoomOutBtn = document.getElementById('zoomOutBtn');
 const zoomInBtn = document.getElementById('zoomInBtn');
 const zoomSelect = document.getElementById('zoomSelect');
 const pagePrevBtn = document.getElementById('pagePrevBtn');
 const pageNextBtn = document.getElementById('pageNextBtn');
 const pageIndicator = document.getElementById('pageIndicator');
-const toggleToolbarBtn = document.getElementById('toggleToolbarBtn');
-const viewerDownloadBtn = document.getElementById('viewerDownloadBtn');
 
 const toolButtons = Array.from(document.querySelectorAll('.tool-btn[data-tool]'));
 const PLACE_ON_CLICK = new Set(['text', 'date', 'checkmark', 'cross', 'formtext', 'formcheckbox']);
@@ -86,7 +83,6 @@ const redoBtn = document.getElementById('redoBtn');
 const editorClearBtn = document.getElementById('editorClearBtn');
 const editorDownloadBtn = document.getElementById('editorDownloadBtn');
 const editorPrintBtn = document.getElementById('editorPrintBtn');
-const viewerPrintBtn = document.getElementById('viewerPrintBtn');
 const imageFileInput = document.getElementById('imageFileInput');
 
 const toolDefaults = {
@@ -169,22 +165,16 @@ async function loadFile(f) {
   editorWorkspace.hidden = false;
   document.body.classList.add('workspace-active');
   setToolbarHidden(true);
-  viewerFileName.textContent = f.name || 'document.pdf';
 
-  // If this page is running as one tab of shell.html, tell it what to show
-  // on the tab label - covers files picked via drag/drop or the upload
-  // screen too, not just ones the shell itself opened via ?open=. shell.js
-  // decides whether to also update the OS window title from this (only if
-  // this tab is the active one) - a background tab finishing a load
-  // shouldn't steal the title from whatever the user is actually looking at.
-  // Standalone (reached via the "Edit & Sign PDF" card, not a shell tab), we
-  // ARE the whole window, so update the title ourselves.
-  if (window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: 'inkbind-tab-title', title: f.name || 'document.pdf' }, '*');
-  } else {
-    const api = findPywebviewApi();
-    if (api && api.set_window_title) api.set_window_title(`${f.name || 'document.pdf'} - Inkbind`);
-  }
+  // edit.html only ever runs as one tab of shell.html now (see the top of
+  // shell.js) - tell it what to show on the tab label, which covers files
+  // picked via drag/drop or the upload screen too, not just ones the shell
+  // itself opened via ?open=. shell.js decides whether to also update the OS
+  // window title from this (only if this tab is the active one) - a
+  // background tab finishing a load shouldn't steal the title from whatever
+  // the user is actually looking at.
+  window.parent.postMessage({ type: 'inkbind-tab-title', title: f.name || 'document.pdf' }, '*');
+  notifyShellOfStateChange();
 
   // Default to fitting the page to the available width, like Acrobat does on
   // open, instead of a fixed size that leaves a full-width viewer's side
@@ -418,17 +408,35 @@ pageNextBtn.addEventListener('click', () => goToPageOffset(1));
 // tools themselves changed, only when they're reachable.
 function setToolbarHidden(hidden) {
   document.body.classList.toggle('toolbar-hidden', hidden);
-  toggleToolbarBtn.textContent = hidden ? 'Edit' : 'Done';
-  toggleToolbarBtn.title = hidden ? 'Show editing tools' : 'Hide editing tools and return to viewing';
-  toggleToolbarBtn.classList.toggle('primary-cta', hidden);
+  notifyShellOfStateChange();
 }
 
-toggleToolbarBtn.addEventListener('click', () => {
+// Called directly by shell.js (same-origin iframe, so it can just reach in)
+// when the shared Edit/Done button in its own top bar is clicked - there's
+// no such button inside this document any more, only shell.html's.
+function toggleEditMode() {
   const hidden = !document.body.classList.contains('toolbar-hidden');
   setToolbarHidden(hidden);
   currentTool = hidden ? 'highlight' : 'select';
   updateToolButtons();
-});
+}
+
+// So shell.js's shared toolbar (Print/Save/Edit) can reflect *this* tab's
+// state - whether a file is loaded and whether it's in reading or editing
+// mode - both right after it changes here, and (via getTabState) whenever
+// shell.js switches which tab is active.
+function getTabState() {
+  return {
+    hasFile: !!file,
+    readingMode: document.body.classList.contains('toolbar-hidden'),
+  };
+}
+
+function notifyShellOfStateChange() {
+  if (window.parent && window.parent !== window && window.parent.updateShellToolbar) {
+    window.parent.updateShellToolbar();
+  }
+}
 
 // ---------- Tool switching ----------
 
@@ -705,10 +713,6 @@ editorClearBtn.addEventListener('click', () => {
   editorUpload.hidden = false;
   document.body.classList.remove('workspace-active');
   setToolbarHidden(true);
-  if (!(window.parent && window.parent !== window)) {
-    const api = findPywebviewApi();
-    if (api && api.set_window_title) api.set_window_title('Inkbind');
-  }
   zoomPercent = 100;
   DISPLAY_WIDTH = BASE_DISPLAY_WIDTH;
   resetHistory();
@@ -716,9 +720,7 @@ editorClearBtn.addEventListener('click', () => {
 });
 
 editorDownloadBtn.addEventListener('click', exportPdf);
-viewerDownloadBtn.addEventListener('click', exportPdf);
 editorPrintBtn.addEventListener('click', printDocument);
-viewerPrintBtn.addEventListener('click', printDocument);
 
 document.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -3151,7 +3153,6 @@ async function buildFinalPdfBytes() {
 
 async function exportPdf() {
   editorDownloadBtn.disabled = true;
-  viewerDownloadBtn.disabled = true;
   setStatus('Preparing your PDF...');
 
   try {
@@ -3162,7 +3163,6 @@ async function exportPdf() {
     setStatus(`Failed to export: ${err.message}`, true);
   } finally {
     editorDownloadBtn.disabled = false;
-    viewerDownloadBtn.disabled = false;
   }
 }
 
@@ -3174,7 +3174,6 @@ async function exportPdf() {
 // IT build the print container and call print() in its own document.
 async function printDocument() {
   editorPrintBtn.disabled = true;
-  viewerPrintBtn.disabled = true;
   setStatus('Preparing to print...');
 
   try {
@@ -3191,7 +3190,6 @@ async function printDocument() {
     setStatus(`Failed to print: ${err.message}`, true);
   } finally {
     editorPrintBtn.disabled = false;
-    viewerPrintBtn.disabled = false;
   }
 }
 
