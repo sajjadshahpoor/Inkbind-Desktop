@@ -223,28 +223,23 @@ body.toolbar-hidden .editor-toolbar {
 }
 
 body.toolbar-hidden .pages-container {
-  max-height: 84vh;
+  max-height: 94vh;
 }
 
-/* The site footer (copyright/privacy links) is marketing chrome for
-   browsing the app's other pages - while actually reading a document it's
-   just wasted vertical space with nothing a reader needs, so it collapses
-   to a thin hover-reveal sliver the same way shell.html's own toolbar/tab
-   strip does (see .shell-chrome-top), rather than sitting permanently open
-   at roughly Acrobat's own footer-doesn't-exist size. Scoped to
-   toolbar-hidden specifically (not all of workspace-active) since edit
-   mode's own toolbar/mode-rail already leave little room for it to matter
-   there, and this hasn't been tested against that layout. */
-body.workspace-active.toolbar-hidden .site-footer {
-  overflow: hidden;
-  max-height: 6px;
-  padding-top: 0;
-  transition: max-height 0.2s ease, padding-top 0.2s ease;
-}
-
-body.workspace-active.toolbar-hidden .site-footer:hover {
-  max-height: 60px;
-  padding-top: 20px;
+/* The site footer (copyright/Privacy Policy/credit) is marketing chrome for
+   browsing the app's other pages - once a document is open it's just
+   wasted vertical space with nothing a reader needs, so it's removed
+   outright rather than merely shrunk. An earlier version tried collapsing
+   it to a thin hover-reveal sliver (mirroring .shell-chrome-top's
+   approach), but a shrunk-but-still-in-flow element driven by
+   margin-top: auto still reserves space for its full uncollapsed size in
+   some layouts, defeating the point - display: none has no such failure
+   mode, and Privacy Policy / the credit link now live in the Help menu
+   (see .app-rail-menu in shell.html and every other page) instead, which
+   is reachable from anywhere, not just the pages that happen to have this
+   footer. */
+body.workspace-active .site-footer {
+  display: none;
 }
 
 .tool-grid {
@@ -2177,10 +2172,18 @@ body.shell-reading .shell-chrome-top:hover {
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .shell-menu-item:hover {
   background: #f0f1f5;
+}
+
+.shell-menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 4px;
 }
 
 .tab-bar {
