@@ -9,7 +9,7 @@
 
 #define MyAppName "Inkbind"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.6.6"
+  #define MyAppVersion "1.6.7"
 #endif
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"
@@ -76,7 +76,15 @@ Root: HKCU; Subkey: "Software\Inkbind\Capabilities"; ValueType: string; ValueNam
 Root: HKCU; Subkey: "Software\Inkbind\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "Inkbind.PDF"; Tasks: associatepdf
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; No skipifsilent: the in-app auto-updater (DesktopApi.install_update) runs
+; this installer with /VERYSILENT and relies on this entry actually firing
+; to reopen Inkbind afterward. It has to, now that the running app exits
+; itself before handing off to this installer (see install_update's own
+; comment for why) rather than counting on RestartApplications=yes's Restart
+; Manager integration to relaunch whatever it closed - by install time there
+; is nothing left in that Restart Manager session to restart, since the app
+; is already gone.
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall
 
 [Code]
 procedure SHChangeNotify(wEventId: Longint; uFlags: Longint; dwItem1, dwItem2: Longint);

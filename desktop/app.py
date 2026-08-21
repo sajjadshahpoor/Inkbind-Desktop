@@ -47,7 +47,7 @@ PREFERRED_PORT = 8000
 # The single source of truth for the app version - bump this on every
 # release. build.ps1 reads it back out and passes it to Inno Setup as
 # /DMyAppVersion=..., so installer/installer.iss never needs its own copy.
-APP_VERSION = "1.6.6"
+APP_VERSION = "1.6.7"
 GITHUB_REPO = "sajjadshahpoor/Inkbind-Desktop"
 
 
@@ -424,18 +424,51 @@ class DesktopApi:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-        # /CLOSEAPPLICATIONS and /RESTARTAPPLICATIONS make Inno Setup's Restart
-        # Manager integration close this running exe (no prompt, since the
-        # [Setup] section also sets CloseApplications=yes) so the file isn't
-        # locked, install over it, then relaunch it - this process doesn't need
-        # to (and shouldn't try to) close itself; the installer handles that.
+        # /CLOSEAPPLICATIONS and /RESTARTAPPLICATIONS ([Setup]'s
+        # CloseApplications=yes/RestartApplications=yes) ask Inno Setup's
+        # Restart Manager integration to close this running exe and reopen it
+        # afterward, kept here as a defense-in-depth fallback - but in
+        # practice Restart Manager can fail to actually close a
+        # pywebview/WebView2 app in time (it doesn't participate in the
+        # WM_QUERYENDSESSION shutdown protocol out of the box), producing a
+        # real "DeleteFile failed; code 5. Access is denied" error on the
+        # running exe instead of a clean update. /LOG gives anything that
+        # still goes wrong here a diagnosable trail, since this all runs
+        # silently with no console the user could otherwise check.
+        installer_log = os.path.join(tempfile.gettempdir(), "inkbind-installer.log")
         try:
             subprocess.Popen(
-                [installer_path, "/VERYSILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                [
+                    installer_path, "/VERYSILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS",
+                    f"/LOG={installer_log}",
+                ],
                 close_fds=True,
             )
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
+
+        # Also kill this process ourselves, from a separate detached watchdog
+        # process rather than in-process (an earlier version used
+        # threading.Timer(1.0, lambda: os._exit(0)) here, which in testing
+        # did not reliably run in time - the installer still hit the same
+        # "Access is denied" on the running exe, meaning whatever was
+        # blocking that thread inside our own interpreter, os._exit() from a
+        # background thread is not a dependable way to guarantee this process
+        # actually dies before the installer needs it to). A short-lived
+        # `cmd /c timeout ... & taskkill` is external to our own process
+        # entirely, so it terminates us via the OS's own process management
+        # regardless of anything happening in our threads or event loop -
+        # the installer needs our lock on the exe released before it reaches
+        # its file-replace step, and this is the one guaranteed way to do
+        # that on a deadline we don't control.
+        try:
+            subprocess.Popen(
+                ["cmd", "/c", f"timeout /t 1 /nobreak >nul & taskkill /F /PID {os.getpid()}"],
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                close_fds=True,
+            )
+        except Exception:
+            pass  # Best effort - CloseApplications=yes above is still a fallback.
 
         return {"ok": True}
 
