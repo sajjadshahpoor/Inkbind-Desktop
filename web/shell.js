@@ -16,7 +16,7 @@ const shellPrintBtn = document.getElementById('shellPrintBtn');
 const shellSaveBtn = document.getElementById('shellSaveBtn');
 const shellEditToggleBtn = document.getElementById('shellEditToggleBtn');
 
-let tabs = []; // { id, iframeEl, tabEl, labelEl }
+let tabs = []; // { id, iframeEl, tabEl, labelEl, path }
 let activeId = null;
 let tabCounter = 0;
 
@@ -49,10 +49,11 @@ function createTab(path, name) {
   tabEl.addEventListener('click', () => setActiveTab(id));
   tabList.appendChild(tabEl);
 
-  const tab = { id, iframeEl: iframe, tabEl, labelEl };
+  const tab = { id, iframeEl: iframe, tabEl, labelEl, path };
   tabs.push(tab);
   setActiveTab(id);
   updateEmptyState();
+  saveSession();
   return tab;
 }
 
@@ -125,6 +126,7 @@ function closeTab(id) {
     else { activeId = null; updateWindowTitle(); updateShellToolbar(); }
   }
   updateEmptyState();
+  saveSession();
 }
 
 function updateEmptyState() {
@@ -220,4 +222,61 @@ async function pollPendingTabs() {
   }
   setTimeout(pollPendingTabs, 1500);
 }
-pollPendingTabs();
+
+// ---------- Session restore ----------
+// shell.html is a full page navigation away from every other page (Home,
+// Merge, Split, ...), which tears down every open tab - an iframe can't
+// survive its parent document unloading. So a reader who clicks over to
+// another tool and comes back would otherwise find their document gone,
+// unlike Acrobat, where switching views never loses what you had open.
+// Every tab opened from a real file path (not a drag/drop or the in-tab
+// dropzone picker, neither of which expose an absolute path to JS) is
+// remembered here in localStorage - shared across every page on this
+// origin - and re-requested on load through the exact same
+// /api/desktop/open-tab endpoint used for file-association/second-launch
+// handoff, so pollPendingTabs() above picks them back up and recreates the
+// tabs with no separate restore path to maintain.
+const SESSION_KEY = 'inkbind-open-tabs';
+
+function saveSession() {
+  const openTabs = tabs
+    .filter((t) => t.path)
+    .map((t) => ({ path: t.path, name: t.labelEl.textContent, active: t.id === activeId }));
+  // Restoring re-creates tabs in array order and activates each as it's
+  // created, so whichever ends up last stays active - putting the actually
+  // active tab last here means restoring lands back on the same document
+  // you were reading, not just on whichever happened to restore last.
+  openTabs.sort((a, b) => Number(a.active) - Number(b.active));
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(openTabs));
+  } catch {
+    // Storage unavailable (e.g. disabled) - session restore just won't work.
+  }
+}
+
+async function restoreSession() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(SESSION_KEY) || '[]');
+  } catch {
+    saved = [];
+  }
+  for (const item of saved) {
+    if (!item || !item.path) continue;
+    try {
+      await fetch('/api/desktop/open-tab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: item.path }),
+      });
+    } catch {
+      // Not running inside the desktop shell - pollPendingTabs() below will
+      // simply never find anything queued.
+    }
+  }
+}
+
+// Restore has to finish queuing paths server-side before the first poll,
+// or those tabs would just sit queued until the next 1.5s cycle picks them
+// up instead of appearing with the rest on load.
+restoreSession().then(pollPendingTabs);
