@@ -44,10 +44,10 @@ import webview  # noqa: E402
 HOST = "127.0.0.1"
 PREFERRED_PORT = 8000
 
-# Keep in sync with installer/installer.iss's MyAppVersion - there's no
-# single source of truth shared between the Inno Setup script and the
-# Python app, so both need bumping together on every release.
-APP_VERSION = "1.6.0"
+# The single source of truth for the app version - bump this on every
+# release. build.ps1 reads it back out and passes it to Inno Setup as
+# /DMyAppVersion=..., so installer/installer.iss never needs its own copy.
+APP_VERSION = "1.6.1"
 GITHUB_REPO = "sajjadshahpoor/Inkbind-Desktop"
 
 

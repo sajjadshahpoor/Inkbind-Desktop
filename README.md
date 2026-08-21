@@ -288,9 +288,10 @@ Update itself checks GitHub for a newer release and installs it without the
 user downloading and running the installer by hand.
 `DesktopApi.check_for_update()` (`desktop/app.py`) hits
 `api.github.com/repos/<repo>/releases/latest`, compares its `tag_name`
-against `APP_VERSION` (a constant in `app.py` — there's no single source of
-truth shared with `installer.iss`'s `MyAppVersion`, so both need bumping
-together on every release), and returns whether a newer one exists plus the
+against `APP_VERSION` (a constant in `app.py` — the single source of truth
+for the app version; `build.ps1` reads it back out with a regex and passes
+it to Inno Setup as `/DMyAppVersion=...`, so `installer.iss` never needs its
+own copy bumped separately), and returns whether a newer one exists plus the
 `.exe` asset's download URL. `shell.js` runs this once on load to badge the
 Help button (a small red dot) and relabel the menu item ("Update to vX.Y.Z
 available") if one's found — it has to live in the shell rather than in any

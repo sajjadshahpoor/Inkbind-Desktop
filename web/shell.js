@@ -129,7 +129,11 @@ function updateEmptyState() {
 }
 
 newTabBtn.addEventListener('click', () => createTab(null, null));
-tabEmptyOpenBtn.addEventListener('click', () => createTab(null, null));
+// Its label says "Open a PDF", so it should behave like the toolbar's Open
+// button (native picker, straight to a loaded document) - not create yet
+// another blank tab with its own "click to select" dropzone the user then
+// has to click a second time. openFileViaPicker() is defined below (hoisted).
+tabEmptyOpenBtn.addEventListener('click', () => openFileViaPicker());
 
 // ---------- Shared toolbar ----------
 
@@ -200,6 +204,14 @@ document.addEventListener('click', (e) => {
   if (!shellHelpMenu.hidden && !shellHelpMenu.contains(e.target) && e.target !== shellHelpBtn) {
     closeHelpMenu();
   }
+});
+
+// A click inside a tab's PDF viewer lands in that iframe's own document, so
+// the listener above never sees it - the browser does fire a top-window
+// blur when focus moves into a same-page iframe, though, which is what
+// catches that case and keeps the menu from being left open behind it.
+window.addEventListener('blur', () => {
+  if (!shellHelpMenu.hidden) closeHelpMenu();
 });
 
 document.addEventListener('keydown', (e) => {

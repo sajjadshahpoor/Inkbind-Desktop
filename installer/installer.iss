@@ -1,9 +1,16 @@
 ; Inno Setup script for Inkbind Desktop.
 ; Build the exe first (desktop\build.ps1 does both steps), or run manually:
 ;   "C:\Users\sajja\AppData\Local\Programs\Inno Setup 6\ISCC.exe" installer\installer.iss
+;
+; MyAppVersion normally comes from desktop\app.py's APP_VERSION - build.ps1
+; passes it in with /DMyAppVersion=x.y.z so that's the one place a release
+; version has to be bumped. The literal below is only a fallback for running
+; ISCC directly without build.ps1; keep it in sync manually if you do that.
 
 #define MyAppName "Inkbind"
-#define MyAppVersion "1.6.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.6.1"
+#endif
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"
 

@@ -48,6 +48,17 @@ if (-not (Test-Path $exe)) {
 }
 Write-Host "Built: $exe"
 
+# desktop/app.py's APP_VERSION is the single source of truth for the app
+# version - passed to Inno Setup on the command line so installer.iss never
+# needs its own copy bumped separately (the two used to drift out of sync).
+$appPyContent = Get-Content (Join-Path $root "desktop\app.py") -Raw
+$versionMatch = [regex]::Match($appPyContent, 'APP_VERSION\s*=\s*"([^"]+)"')
+if (-not $versionMatch.Success) {
+    throw "Could not find APP_VERSION in desktop\app.py"
+}
+$appVersion = $versionMatch.Groups[1].Value
+Write-Host "App version: $appVersion"
+
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -56,7 +67,7 @@ $iscc = @(
 
 if ($iscc) {
     Write-Host "Building installer with Inno Setup..."
-    & $iscc (Join-Path $root "installer\installer.iss")
+    & $iscc "/DMyAppVersion=$appVersion" (Join-Path $root "installer\installer.iss")
     Write-Host "Installer written to installer\output\"
 } else {
     Write-Host "Inno Setup not found - skipping installer step. The standalone exe at $exe is ready to run as-is."

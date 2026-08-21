@@ -992,31 +992,6 @@ body.toolbar-hidden .pages-container {
   overflow: hidden;
 }
 
-.viewer-topbar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  background: #fafafd;
-}
-
-.viewer-topbar .viewer-back {
-  margin-bottom: 0;
-  white-space: nowrap;
-}
-
-.viewer-filename {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 260px;
-}
-
 .viewer-spacer {
   flex: 1;
 }
