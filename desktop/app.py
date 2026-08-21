@@ -47,7 +47,7 @@ PREFERRED_PORT = 8000
 # The single source of truth for the app version - bump this on every
 # release. build.ps1 reads it back out and passes it to Inno Setup as
 # /DMyAppVersion=..., so installer/installer.iss never needs its own copy.
-APP_VERSION = "1.6.7"
+APP_VERSION = "1.6.8"
 GITHUB_REPO = "sajjadshahpoor/Inkbind-Desktop"
 
 

@@ -94,4 +94,49 @@
   // having to open the Help menu first - runs on every page, not just the
   // editor, since this is now app-wide chrome.
   checkForUpdate(false);
+
+  // ---------- About Inkbind ----------
+  // The Acrobat-style About box: app name, version, and credit - the
+  // version comes from DesktopApi.get_app_version() (the same APP_VERSION
+  // constant the update check itself compares against), so it's never out
+  // of sync with what's actually installed the way a hardcoded string in
+  // the HTML would drift.
+  const aboutBtn = document.getElementById('appRailAboutBtn');
+  const aboutModal = document.getElementById('aboutModal');
+  const aboutCloseBtn = document.getElementById('aboutModalCloseBtn');
+  const aboutOkBtn = document.getElementById('aboutModalOkBtn');
+  const aboutVersionText = document.getElementById('aboutVersionText');
+
+  if (aboutBtn && aboutModal) {
+    async function openAboutModal() {
+      closeMenu();
+      aboutModal.hidden = false;
+      if (!aboutVersionText) return;
+      const api = window.pywebview && window.pywebview.api;
+      if (!api || !api.get_app_version) {
+        aboutVersionText.textContent = 'web';
+        return;
+      }
+      try {
+        const result = await api.get_app_version();
+        aboutVersionText.textContent = result.version;
+      } catch {
+        aboutVersionText.textContent = 'unknown';
+      }
+    }
+
+    function closeAboutModal() {
+      aboutModal.hidden = true;
+    }
+
+    aboutBtn.addEventListener('click', openAboutModal);
+    if (aboutCloseBtn) aboutCloseBtn.addEventListener('click', closeAboutModal);
+    if (aboutOkBtn) aboutOkBtn.addEventListener('click', closeAboutModal);
+    aboutModal.addEventListener('click', (e) => {
+      if (e.target === aboutModal) closeAboutModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !aboutModal.hidden) closeAboutModal();
+    });
+  }
 })();

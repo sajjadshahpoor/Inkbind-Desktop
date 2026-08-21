@@ -40,11 +40,31 @@
       <div id="appRailHelpMenu" class="shell-menu-dropdown app-rail-menu-dropdown" hidden>
         <button id="appRailCheckUpdateBtn" class="shell-menu-item">Check for Updates</button>
         <div class="shell-menu-sep"></div>
+        <button id="appRailAboutBtn" class="shell-menu-item">About Inkbind</button>
         <a href="privacy.html" class="shell-menu-item">Privacy Policy</a>
-        <a href="https://www.linkedin.com/in/sajjadshahpoor" target="_blank" rel="noopener noreferrer" class="shell-menu-item">Designed &amp; Developed by Sajjad</a>
       </div>
     </div>
   </nav>
+
+  <div id="aboutModal" class="modal-overlay" hidden>
+    <div class="modal about-modal">
+      <div class="modal-header">
+        <h2>About Inkbind</h2>
+        <button id="aboutModalCloseBtn" class="modal-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="about-modal-body">
+        <div class="about-modal-icon">I</div>
+        <p class="about-modal-name">Inkbind</p>
+        <p class="about-modal-version">Version <span id="aboutVersionText">&mdash;</span></p>
+        <p class="about-modal-tagline">Merge, split, convert, compress, edit and sign PDFs, entirely offline.</p>
+        <p class="about-modal-copyright">&copy; 2026 The Inkbind. All rights reserved.</p>
+        <p class="about-modal-credit">Designed &amp; Developed by <a href="https://www.linkedin.com/in/sajjadshahpoor" target="_blank" rel="noopener noreferrer">Sajjad</a></p>
+      </div>
+      <div class="modal-footer">
+        <button id="aboutModalOkBtn" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
 
   <div class="shell-main">
     <div id="shellChromeTop" class="shell-chrome-top">
@@ -78,5 +98,6 @@
   <script src="pdf-print.js"></script>
   <script src="shell.js"></script>
   <script src="help-menu.js"></script>
+
 </body>
 </html>

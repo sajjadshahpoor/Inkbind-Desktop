@@ -9,7 +9,7 @@
 
 #define MyAppName "Inkbind"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.6.7"
+  #define MyAppVersion "1.6.8"
 #endif
 #define MyAppPublisher "Inkbind"
 #define MyAppExeName "InkbindDesktop.exe"

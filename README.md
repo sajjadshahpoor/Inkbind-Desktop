@@ -278,21 +278,31 @@ result to `createTab()` — the same mechanism used for double-click/second-laun
 handoff — so opening a file always adds a new tab, the way Acrobat's Open does,
 rather than replacing whatever tab is currently active.
 
-App updates live under **Help > Check for Updates** in the left app-rail
-(`appRailHelpBtn`/`appRailHelpMenu`, driven by `web/help-menu.js`) rather
-than as a toolbar button in the editor - not just to avoid reading as if it
-might act on the open file (the same confusion Acrobat avoids by tucking its
-update check under Help instead of the main toolbar), but because the rail
-is the one piece of chrome present on every page. An earlier version put
-Help in `shell.html`'s own toolbar, which meant checking for updates
-required opening a document first; since the same `<nav class="app-rail">`
-markup is stamped into every page (index, merge, split, convert, compress,
-to-pdf, privacy, and shell), `help-menu.js` is a single shared script
-included on all of them alongside it, rather than logic living inside
-`shell.js`. Clicking outside the dropdown,
-pressing Escape, or focus moving into a tab's iframe (`window.addEventListener('blur', ...)`,
+**Check for Updates** and **About Inkbind** live under Help in the left
+app-rail (`appRailHelpBtn`/`appRailHelpMenu`, driven by `web/help-menu.js`)
+rather than as toolbar buttons in the editor - not just to avoid reading as
+if Update might act on the open file (the same confusion Acrobat avoids by
+tucking its own update check under Help instead of the main toolbar), but
+because the rail is the one piece of chrome present on every page. An
+earlier version put Help in `shell.html`'s own toolbar, which meant checking
+for updates required opening a document first; since the same
+`<nav class="app-rail">` markup is stamped into every page (index, merge,
+split, convert, compress, to-pdf, privacy, and shell), `help-menu.js` is a
+single shared script included on all of them alongside it, rather than logic
+living inside `shell.js`. Clicking outside the dropdown, pressing Escape, or
+focus moving into a tab's iframe (`window.addEventListener('blur', ...)`,
 since a same-origin iframe click doesn't fire the top document's own click
 event) all close it, same as any native menu.
+
+About Inkbind (`#aboutModal`, also stamped into every page) is the same
+narrow-modal chrome the sign tool's own modal uses (`.modal-overlay`/
+`.modal`), just with app info instead of a workspace: name, version, and the
+credit line that used to sit in the now-removed site footer (see "Toolbar
+and in-app updates" further down... actually see the reading-mode note
+above). Its version number comes from `DesktopApi.get_app_version()` - the
+same `APP_VERSION` constant the update check itself compares against - so it
+can't drift out of sync with what's actually installed the way a hardcoded
+string in the HTML could.
 
 Update itself checks GitHub for a newer release and installs it without the
 user downloading and running the installer by hand.
