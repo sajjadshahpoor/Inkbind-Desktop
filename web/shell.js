@@ -15,10 +15,17 @@ const shellOpenBtn = document.getElementById('shellOpenBtn');
 const shellPrintBtn = document.getElementById('shellPrintBtn');
 const shellSaveBtn = document.getElementById('shellSaveBtn');
 const shellEditToggleBtn = document.getElementById('shellEditToggleBtn');
+const shellChromeTop = document.getElementById('shellChromeTop');
+const shellChromeHideBtn = document.getElementById('shellChromeHideBtn');
 
 let tabs = []; // { id, iframeEl, tabEl, labelEl, path }
 let activeId = null;
 let tabCounter = 0;
+// Whether the reader has explicitly clicked to bring the toolbar/tab strip
+// back while reading - see applyChromeCollapse() below. Resets to false on
+// every fresh load of this page, which is what gives a new reading session
+// the maximized-space default again.
+let chromeExpandedByUser = false;
 
 function createTab(path, name) {
   const id = 'tab-' + (++tabCounter);
@@ -96,12 +103,40 @@ function updateShellToolbar() {
   shellEditToggleBtn.title = readingMode ? 'Show editing tools' : 'Hide editing tools and return to viewing';
   shellEditToggleBtn.classList.toggle('primary-cta', readingMode);
 
-  // Collapses the toolbar/tab strip down to a hover-reveal sliver while
-  // actually reading a document (see .shell-chrome-top in style.css) - not
-  // when there's no file loaded (nothing to read yet) or while editing
-  // (deliberate actions there want the toolbar reachable without a hover).
+  // Offers the collapse-to-a-strip toggle only while actually reading a
+  // document - not when there's no file loaded (nothing to read yet) or
+  // while editing (deliberate actions there want the toolbar always
+  // reachable, no toggle needed).
   document.body.classList.toggle('shell-reading', hasFile && readingMode);
+  applyChromeCollapse();
 }
+
+// Whether the toolbar/tab strip is actually shown right now: collapsed by
+// default whenever there's a document to read (maximizes page space, see
+// .shell-chrome-top), but never fights a reader's own explicit click to
+// bring it back - see chromeExpandedByUser and the click handlers below.
+function applyChromeCollapse() {
+  const reading = document.body.classList.contains('shell-reading');
+  document.body.classList.toggle('shell-chrome-collapsed', reading && !chromeExpandedByUser);
+}
+
+// Clicking the collapsed strip itself brings the toolbar back - the whole
+// strip is the target, not some small button within it, since everything
+// inside is clipped away (and so unclickable) while collapsed anyway.
+shellChromeTop.addEventListener('click', () => {
+  if (!document.body.classList.contains('shell-chrome-collapsed')) return;
+  chromeExpandedByUser = true;
+  applyChromeCollapse();
+});
+
+// ...and this is how a reader collapses it again once they're done - only
+// visible/reachable while the strip is expanded, via body.shell-reading in
+// its CSS (see .shell-chrome-hide-btn).
+shellChromeHideBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  chromeExpandedByUser = false;
+  applyChromeCollapse();
+});
 
 // Mirrors the active tab's document name into the OS window title, the way
 // a native multi-document app would (Acrobat, most editors, ...) - not just

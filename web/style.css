@@ -2096,31 +2096,60 @@ body.shell-body {
   flex-direction: column;
 }
 
-/* Collapses to a thin sliver while reading a document (body.shell-reading,
+/* Collapses to a thin strip while reading a document (body.shell-reading,
    toggled by shell.js's updateShellToolbar() whenever the active tab has a
-   file loaded and isn't in edit mode) and expands back on hover, the way
-   Acrobat's Read Mode hides its toolbar/tab strip to maximize page space
-   but keeps a hover-reveal strip so it's never actually gone. Left alone
-   (always fully visible) outside reading - editing a document, or no file
-   loaded at all, both still want the toolbar reachable without a hover
-   dance. A plain max-height transition is enough since .tab-content is a
-   flex:1 sibling in this column - it grows into the reclaimed space
+   file loaded and isn't in edit mode) to maximize page space, the way
+   Acrobat's Read Mode hides its toolbar/tab strip - but shown/hidden by an
+   explicit click (the collapsed strip itself, or #shellChromeHideBtn once
+   expanded; see shell.js's chromeExpandedByUser), not by hovering. An
+   earlier version auto-expanded on :hover, which turned out to be an
+   unreliable, hard-to-hit target - a real click the user controls is more
+   reliable than a transient hover zone that can revert (or fail to
+   trigger) if the cursor drifts even slightly. Left alone (always fully
+   visible, no toggle offered) outside reading - editing a document, or no
+   file loaded at all, both still want the toolbar reachable without an
+   extra click. A plain max-height transition is enough since .tab-content
+   is a flex:1 sibling in this column - it grows into the reclaimed space
    automatically as this shrinks, no JS resize logic needed. */
 .shell-chrome-top {
+  position: relative;
   flex-shrink: 0;
   overflow: hidden;
   max-height: 200px;
   transition: max-height 0.2s ease;
 }
 
-body.shell-reading .shell-chrome-top {
-  max-height: 6px;
+body.shell-chrome-collapsed .shell-chrome-top {
+  max-height: 16px;
   border-bottom: 1px solid var(--border);
+  cursor: pointer;
 }
 
-body.shell-reading .shell-chrome-top:hover {
-  max-height: 200px;
-  border-bottom: none;
+/* A small always-visible chevron on the collapsed strip - not part of the
+   clipped content inside (everything else in .shell-chrome-top is hidden
+   by the max-height clip once collapsed), so it stays a reliable "there's
+   something to click here" hint at every width. */
+body.shell-chrome-collapsed .shell-chrome-top::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(45deg);
+}
+
+.shell-chrome-hide-btn {
+  display: none;
+  padding: 6px 8px;
+}
+
+body.shell-reading .shell-chrome-hide-btn {
+  display: inline-flex;
+  align-items: center;
 }
 
 .shell-topbar {
