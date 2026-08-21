@@ -31,6 +31,16 @@
     <a class="app-rail-btn active" href="compress.html" title="Compress PDF">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 9V5a1 1 0 011-1h4M4 15v4a1 1 0 001 1h4M20 9V5a1 1 0 00-1-1h-4M20 15v4a1 1 0 01-1 1h-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </a>
+
+    <div class="app-rail-spacer"></div>
+    <div class="app-rail-menu">
+      <button id="appRailHelpBtn" class="app-rail-btn" title="Help" aria-haspopup="true" aria-expanded="false">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 2-3 4" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="17" x2="12.01" y2="17" stroke-linecap="round"/></svg>
+      </button>
+      <div id="appRailHelpMenu" class="shell-menu-dropdown app-rail-menu-dropdown" hidden>
+        <button id="appRailCheckUpdateBtn" class="shell-menu-item">Check for Updates</button>
+      </div>
+    </div>
   </nav>
 
   <div class="app-main">
@@ -111,5 +121,6 @@
   <script src="desktop-save.js"></script>
   <script src="compress.js"></script>
   <script src="desktop-tab-watch.js"></script>
+  <script src="help-menu.js"></script>
 </body>
 </html>

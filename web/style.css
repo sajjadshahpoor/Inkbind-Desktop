@@ -90,6 +90,56 @@ body {
   flex-shrink: 0;
 }
 
+/* Pushes the Help menu below to the bottom of the rail, the way a sidebar's
+   settings/help icon is usually pinned below the main nav items rather than
+   competing with them at the top. */
+.app-rail-spacer {
+  flex: 1;
+}
+
+.app-rail-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* Flags the rail's Help icon (a small dot) once check_for_update() finds a
+   newer release - see help-menu.js. Same idea as .toolbar-toggle-btn's
+   version, but bordered in the rail's own dark background instead of the
+   toolbar's white one so it doesn't look like a stray light ring. */
+.app-rail-btn.update-available {
+  position: relative;
+}
+
+.app-rail-btn.update-available::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 1.5px solid var(--rail-bg);
+}
+
+/* Opens to the right of the rail icon rather than below it (like
+   .shell-menu-dropdown, which it otherwise shares all styling with) - the
+   rail sits at the left edge of the window with icons stacked to the
+   bottom, so there usually isn't room below the Help icon for a dropdown.
+   Written as a compound selector (both classes together, matching the
+   markup) rather than relying on this rule coming later in the file than
+   .shell-menu-dropdown's own top/right - it doesn't, since this whole
+   .app-rail section sits well above the Help-menu section lower in this
+   file, and two same-specificity single-class rules would otherwise let
+   source order silently decide (and did: the dropdown rendered off the
+   left edge of the window until this was made a compound selector). */
+.shell-menu-dropdown.app-rail-menu-dropdown {
+  top: auto;
+  right: auto;
+  left: calc(100% + 8px);
+  bottom: 0;
+}
+
 .app-main {
   margin-left: var(--rail-width);
   display: flex;
@@ -2050,17 +2100,10 @@ body.shell-body {
 
 /* Help menu (Update lives here, Acrobat-style - Help > Check for Updates -
    rather than as a bare "Update" button sitting next to Open/Print/Save,
-   which read as if it might update the open file rather than the app). */
-.shell-menu {
-  position: relative;
-}
-
-.menu-caret {
-  font-size: 9px;
-  margin-left: 2px;
-  vertical-align: 1px;
-}
-
+   which read as if it might update the open file rather than the app).
+   Lives in the app-rail (see .app-rail-menu) so it's reachable from every
+   page, not just the editor - the button/anchor itself is .app-rail-menu,
+   this is just the dropdown panel's shared look. */
 .shell-menu-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -2090,24 +2133,6 @@ body.shell-body {
 
 .shell-menu-item:hover {
   background: #f0f1f5;
-}
-
-/* Flags the Help button (a small dot, like an app-icon "update available"
-   badge) once check_for_update() finds a newer release - see shell.js. */
-.toolbar-toggle-btn.update-available {
-  position: relative;
-}
-
-.toolbar-toggle-btn.update-available::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--danger);
-  border: 1.5px solid var(--surface);
 }
 
 .tab-bar {

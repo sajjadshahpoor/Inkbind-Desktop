@@ -14,9 +14,6 @@ const tabEmptyOpenBtn = document.getElementById('tabEmptyOpenBtn');
 const shellOpenBtn = document.getElementById('shellOpenBtn');
 const shellPrintBtn = document.getElementById('shellPrintBtn');
 const shellSaveBtn = document.getElementById('shellSaveBtn');
-const shellHelpBtn = document.getElementById('shellHelpBtn');
-const shellHelpMenu = document.getElementById('shellHelpMenu');
-const shellCheckUpdateBtn = document.getElementById('shellCheckUpdateBtn');
 const shellEditToggleBtn = document.getElementById('shellEditToggleBtn');
 
 let tabs = []; // { id, iframeEl, tabEl, labelEl }
@@ -173,101 +170,6 @@ shellEditToggleBtn.addEventListener('click', () => {
   const w = activeTabWindow();
   if (w && w.toggleEditMode) w.toggleEditMode();
 });
-
-// ---------- Help menu (Update lives here) ----------
-// A bare "Update" button next to Open/Print/Save reads as if it might act on
-// the open file, not the app itself - confusing next to file actions that
-// really do act on the current document. Tucking the app-update action under
-// a Help menu, the way Acrobat puts "Check for Updates" under its Help menu
-// rather than on the main toolbar, keeps "update the software" visually and
-// semantically separate from "do something to this file". Lives here (not in
-// edit.js) because it has to work regardless of how many tabs are open -
-// Update is part of the app shell, not any one document.
-
-function openHelpMenu() {
-  shellHelpMenu.hidden = false;
-  shellHelpBtn.setAttribute('aria-expanded', 'true');
-}
-
-function closeHelpMenu() {
-  shellHelpMenu.hidden = true;
-  shellHelpBtn.setAttribute('aria-expanded', 'false');
-}
-
-shellHelpBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (shellHelpMenu.hidden) openHelpMenu();
-  else closeHelpMenu();
-});
-
-document.addEventListener('click', (e) => {
-  if (!shellHelpMenu.hidden && !shellHelpMenu.contains(e.target) && e.target !== shellHelpBtn) {
-    closeHelpMenu();
-  }
-});
-
-// A click inside a tab's PDF viewer lands in that iframe's own document, so
-// the listener above never sees it - the browser does fire a top-window
-// blur when focus moves into a same-page iframe, though, which is what
-// catches that case and keeps the menu from being left open behind it.
-window.addEventListener('blur', () => {
-  if (!shellHelpMenu.hidden) closeHelpMenu();
-});
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !shellHelpMenu.hidden) closeHelpMenu();
-});
-
-let latestUpdateInfo = null;
-
-async function checkForUpdate(announce) {
-  const api = window.pywebview && window.pywebview.api;
-  if (!api || !api.check_for_update) {
-    if (announce) alert('Updates are only available in the installed desktop app.');
-    return;
-  }
-  const result = await api.check_for_update();
-  if (!result.ok) {
-    if (announce) alert(`Couldn't check for updates: ${result.error}`);
-    return;
-  }
-  latestUpdateInfo = result;
-  shellHelpBtn.classList.toggle('update-available', result.available);
-  shellCheckUpdateBtn.textContent = result.available
-    ? `Update to ${result.latest} available`
-    : 'Check for Updates';
-  if (announce && !result.available) alert('Inkbind is up to date.');
-}
-
-async function checkForUpdateAndInstall() {
-  closeHelpMenu();
-
-  if (!latestUpdateInfo || !latestUpdateInfo.available) {
-    await checkForUpdate(true);
-  }
-  if (!latestUpdateInfo || !latestUpdateInfo.available) return;
-
-  const confirmed = confirm(
-    `Inkbind ${latestUpdateInfo.latest} is available (you have ${latestUpdateInfo.current}). ` +
-    `Update now? Inkbind will close and reopen automatically.`
-  );
-  if (!confirmed) return;
-
-  shellHelpBtn.disabled = true;
-  const result = await window.pywebview.api.install_update(latestUpdateInfo.downloadUrl);
-  if (!result.ok) {
-    shellHelpBtn.disabled = false;
-    alert(`Update failed: ${result.error}`);
-  }
-  // On success the installer closes and relaunches this app shortly, so
-  // there's nothing further to do here.
-}
-
-shellCheckUpdateBtn.addEventListener('click', checkForUpdateAndInstall);
-
-// Quiet check on load so the badge dot can show up without the user having
-// to open the Help menu first.
-checkForUpdate(false);
 
 // A tab's edit.js posts this once a file finishes loading in it (covers
 // files picked via drag/drop inside the tab, not just ones opened via the

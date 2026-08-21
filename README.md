@@ -70,9 +70,11 @@ longer track the hosted version verbatim).
   two small additions: `edit.html` always talks to the backend on whatever
   local origin is serving it (see below), and auto-loads a file the desktop
   shell queues up for it (see "Opening PDFs from Explorer" below). Also adds
-  two new, desktop-only files not present in Inkbind-Server: `shell.html` /
-  `shell.js`, the tab bar around multiple open documents (see "Tabs and
-  multiple documents" below).
+  desktop-only files not present in Inkbind-Server: `shell.html` / `shell.js`,
+  the tab bar around multiple open documents (see "Tabs and multiple
+  documents" below), and `help-menu.js`, the app-rail's Help > Check for
+  Updates dropdown shared by every page (see "Toolbar and in-app updates"
+  below).
 - [`server/`](server/) — the FastAPI + PyMuPDF backend, used only by the
   existing-text-editing feature. Copied unchanged from Inkbind-Server's
   `server/`.
@@ -258,31 +260,39 @@ and color, the same categories of options as Acrobat's own print dialog.
 
 ## Toolbar and in-app updates
 
-The shared top bar lives in `shell.html` — the one true top-level window —
-not in `edit.html`, since `edit.html` only ever runs "headless" as one tab's
-iframe (see "Tabs and multiple documents" above) and would otherwise
-duplicate the bar once per tab and render it below the tab strip instead of
-above it. It's laid out like Acrobat's own toolbar: **Open, Print, Save**,
-then a divider, then a **Help** menu, then the reading/edit toggle, all wired
-up in `shell.js`. Print/Save/the toggle reach directly into the active tab's
-iframe (same-origin, so `tab.iframeEl.contentWindow.printDocument()` etc.
-just works) and reflect that tab's state via `getTabState()`, which the
-iframe's `edit.js` also pushes proactively through
-`notifyShellOfStateChange() -> window.parent.updateShellToolbar()` whenever a
-file loads or the reading/edit mode changes.
+`shell.html`'s top bar is laid out like Acrobat's own toolbar: **Open, Print,
+Save**, a divider, then the reading/edit toggle, all wired up in `shell.js`.
+It lives in `shell.html` — the one true top-level window — not in
+`edit.html`, since `edit.html` only ever runs "headless" as one tab's iframe
+(see "Tabs and multiple documents" above) and would otherwise duplicate the
+bar once per tab and render it below the tab strip instead of above it.
+Print/Save/the toggle reach directly into the active tab's iframe
+(same-origin, so `tab.iframeEl.contentWindow.printDocument()` etc. just
+works) and reflect that tab's state via `getTabState()`, which the iframe's
+`edit.js` also pushes proactively through `notifyShellOfStateChange() ->
+window.parent.updateShellToolbar()` whenever a file loads or the
+reading/edit mode changes.
 
 Open calls `DesktopApi.pick_pdf_file()` for a native file dialog and hands the
 result to `createTab()` — the same mechanism used for double-click/second-launch
 handoff — so opening a file always adds a new tab, the way Acrobat's Open does,
 rather than replacing whatever tab is currently active.
 
-App updates live under **Help > Check for Updates**, not as a bare "Update"
-button next to Open/Print/Save — sitting there, it read as if it might act on
-the open file rather than the app itself, the same confusion Acrobat avoids
-by tucking its own update check under Help instead of the main toolbar.
-`shellHelpBtn`/`shellHelpMenu` (`shell.html`) are a minimal dropdown (no full
-menu bar elsewhere in the app, so this is the one menu Inkbind has); clicking
-outside it or pressing Escape closes it, same as any native menu.
+App updates live under **Help > Check for Updates** in the left app-rail
+(`appRailHelpBtn`/`appRailHelpMenu`, driven by `web/help-menu.js`) rather
+than as a toolbar button in the editor - not just to avoid reading as if it
+might act on the open file (the same confusion Acrobat avoids by tucking its
+update check under Help instead of the main toolbar), but because the rail
+is the one piece of chrome present on every page. An earlier version put
+Help in `shell.html`'s own toolbar, which meant checking for updates
+required opening a document first; since the same `<nav class="app-rail">`
+markup is stamped into every page (index, merge, split, convert, compress,
+to-pdf, privacy, and shell), `help-menu.js` is a single shared script
+included on all of them alongside it, rather than logic living inside
+`shell.js`. Clicking outside the dropdown,
+pressing Escape, or focus moving into a tab's iframe (`window.addEventListener('blur', ...)`,
+since a same-origin iframe click doesn't fire the top document's own click
+event) all close it, same as any native menu.
 
 Update itself checks GitHub for a newer release and installs it without the
 user downloading and running the installer by hand.
@@ -292,13 +302,12 @@ against `APP_VERSION` (a constant in `app.py` — the single source of truth
 for the app version; `build.ps1` reads it back out with a regex and passes
 it to Inno Setup as `/DMyAppVersion=...`, so `installer.iss` never needs its
 own copy bumped separately), and returns whether a newer one exists plus the
-`.exe` asset's download URL. `shell.js` runs this once on load to badge the
-Help button (a small red dot) and relabel the menu item ("Update to vX.Y.Z
-available") if one's found — it has to live in the shell rather than in any
-one tab's `edit.js` since it must work even with zero tabs open — and again
-whenever the menu item is clicked: confirms with the user first (showing the
-new version number), then calls `DesktopApi.install_update(downloadUrl)`,
-which downloads the installer to a temp file and launches it with
+`.exe` asset's download URL. `help-menu.js` runs this once on every page load
+to badge the Help icon (a small red dot) and relabel the menu item ("Update
+to vX.Y.Z available") if one's found, and again whenever the menu item is
+clicked: confirms with the user first (showing the new version number), then
+calls `DesktopApi.install_update(downloadUrl)`, which downloads the installer
+to a temp file and launches it with
 `/VERYSILENT /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`.
 
 Notably, `install_update()` never tries to close *this* running process
