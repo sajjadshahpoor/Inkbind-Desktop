@@ -47,7 +47,7 @@ PREFERRED_PORT = 8000
 # The single source of truth for the app version - bump this on every
 # release. build.ps1 reads it back out and passes it to Inno Setup as
 # /DMyAppVersion=..., so installer/installer.iss never needs its own copy.
-APP_VERSION = "1.6.8"
+APP_VERSION = "1.6.9"
 GITHUB_REPO = "sajjadshahpoor/Inkbind-Desktop"
 
 
@@ -86,14 +86,23 @@ if len(sys.argv) > 1 and sys.argv[1]:
 
 _ALLOWED_LOCAL_FILES = {_norm(_OPEN_PATH)} if _OPEN_PATH else set()
 
-# Files waiting to be opened as a tab in shell.html - the CLI-launched file
-# (if any) starts in this queue, and shell.html drains it with one poll right
-# after load. More can arrive later from a second launch of this exe while
-# this instance is already running (see _redirect_to_running_instance below),
+# Files waiting to be opened as a tab in shell.html. The CLI-launched file
+# (if any) is deliberately NOT seeded in here directly - shell.js fetches it
+# separately via /api/desktop/initial-open-path, only after it has already
+# queued every restored-session tab (see restoreSession() there). Since
+# whichever tab lands last in this queue is the one that ends up active
+# (createTab() activates each tab as it's made), seeding the CLI file here
+# immediately - before shell.html even loads - would let session-restored
+# tabs land after it and steal activation: the file the user just explicitly
+# double-clicked would silently end up buried behind whatever tabs happened
+# to be open last time, instead of being the one actually shown.
+#
+# More paths can arrive later from a second launch of this exe while this
+# instance is already running (see _redirect_to_running_instance below),
 # which is what makes "open a PDF while Inkbind is already open" land as a
 # new tab in the existing window instead of a second window.
 _PENDING_TABS_LOCK = threading.Lock()
-_PENDING_TABS = [_OPEN_PATH] if _OPEN_PATH else []
+_PENDING_TABS = []
 
 
 @app.get("/api/desktop/ping")
@@ -121,6 +130,19 @@ def desktop_pending_tabs():
     with _PENDING_TABS_LOCK:
         drained, _PENDING_TABS[:] = list(_PENDING_TABS), []
     return [{"path": p, "name": os.path.basename(p)} for p in drained]
+
+
+@app.get("/api/desktop/initial-open-path")
+def desktop_initial_open_path():
+    # One-shot: shell.js calls this exactly once per load, after
+    # restoreSession() has already queued the previous session's tabs, so
+    # this file's tab is created (and so activated) last. Consuming it here
+    # means a second call - there shouldn't be one, but this makes it
+    # harmless rather than re-queuing the same tab twice - just returns None.
+    global _OPEN_PATH
+    path = _OPEN_PATH
+    _OPEN_PATH = None
+    return {"path": path}
 
 
 @app.get("/api/desktop/has-pending-tabs")

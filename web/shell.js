@@ -311,7 +311,30 @@ async function restoreSession() {
   }
 }
 
-// Restore has to finish queuing paths server-side before the first poll,
-// or those tabs would just sit queued until the next 1.5s cycle picks them
-// up instead of appearing with the rest on load.
-restoreSession().then(pollPendingTabs);
+// The file this process was actually launched with (double-click / "Open
+// with", see desktop/app.py's _OPEN_PATH) is fetched and queued here -
+// deliberately after restoreSession() above, not before. createTab()
+// activates every tab as it's created, so whichever one is queued last ends
+// up the one actually shown; queuing this after the restored session's tabs
+// is what makes the file you just explicitly opened win over whatever
+// happened to be open last time, instead of getting buried behind it.
+async function queueInitialOpenPath() {
+  try {
+    const res = await fetch('/api/desktop/initial-open-path');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.path) return;
+    await fetch('/api/desktop/open-tab', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: data.path }),
+    });
+  } catch {
+    // Not running inside the desktop shell.
+  }
+}
+
+// Both have to finish queuing paths server-side before the first poll, or
+// those tabs would just sit queued until the next 1.5s cycle picks them up
+// instead of appearing with the rest on load.
+restoreSession().then(queueInitialOpenPath).then(pollPendingTabs);
