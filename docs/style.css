@@ -176,6 +176,24 @@ img { max-width: 100%; display: block; }
 .btn-download:hover { background: var(--primary-hover); transform: translateY(-1px); }
 .btn-download svg { flex-shrink: 0; }
 
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  color: var(--hero-text);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 15px;
+  padding: 14px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+
+.btn-outline:hover { background: rgba(255, 255, 255, 0.08); }
+.btn-outline svg { flex-shrink: 0; }
+
 .download-meta {
   font-size: 13px;
   color: var(--hero-text-muted);
