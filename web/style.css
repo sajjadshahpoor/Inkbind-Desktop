@@ -7,13 +7,36 @@
   --primary: #4f46e5;
   --primary-hover: #4338ca;
   --danger: #dc2626;
-  --radius: 10px;
+  --radius: 14px;
+  --radius-sm: 8px;
+  --radius-pill: 999px;
   --rail-width: 64px;
   --rail-bg: #23263a;
   --rail-icon: #9295b3;
+  --topbar-bg: #fafafd;
+  --scrollbar-thumb: rgba(31, 36, 48, 0.22);
+  --scrollbar-thumb-hover: rgba(31, 36, 48, 0.38);
 }
 
 * { box-sizing: border-box; }
+
+/* Thin, near-invisible-until-hovered scrollbars everywhere (body scroll,
+   .pages-container, .bookmark-list, modals, ...) rather than the default
+   wide OS/Chromium scrollbar - inherited automatically by every scroll
+   container on the page, including inside edit.html's iframe since it loads
+   this same stylesheet. scrollbar-width/-color cover any future non-Chromium
+   engine; WebView2 itself is Chromium-based so the ::-webkit- rules are what
+   actually render today. */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+html { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
 
 body {
   margin: 0;
@@ -144,7 +167,7 @@ body {
   margin-left: var(--rail-width);
   display: flex;
   justify-content: center;
-  padding: 40px 20px 24px;
+  padding: 24px 20px 24px;
   min-height: 100vh;
 }
 
@@ -160,13 +183,8 @@ body {
    inside as a tab) - so .editor-app has to supply its own page padding and
    horizontal centering directly, matching what .app-main used to give it. */
 .editor-app {
-  padding: 40px 20px 24px;
+  padding: 24px 20px 24px;
   margin: 0 auto;
-}
-
-header {
-  text-align: center;
-  margin-bottom: 28px;
 }
 
 h1 {
@@ -174,22 +192,95 @@ h1 {
   font-size: 28px;
 }
 
-.subtitle {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 14px;
+/* ---- Page top bar ----
+   A compact, full-width bar sitting between .app-rail and .app-main (the
+   same structural slot .shell-topbar occupies in shell.html) - replaces the
+   old tall, centered <header> (home-link + h1 + subtitle stacked, ~120px
+   before content started) with a single dense row, the way Acrobat's own
+   per-page title row is compact rather than a marketing-style centered
+   block. Present on all 8 pages; index.html omits .page-topbar-back (it
+   *is* home) and its subtitle moves into the home page's own content
+   instead (see .home-section-head/.home-intro). */
+.page-topbar {
+  margin-left: var(--rail-width);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 24px;
+  background: var(--topbar-bg);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
-.home-link {
-  display: inline-block;
-  margin-bottom: 12px;
+.page-topbar-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
   text-decoration: none;
+  flex-shrink: 0;
 }
 
-.home-link:hover {
+.page-topbar-back:hover {
+  background: #f0f1f5;
+  color: var(--text);
+}
+
+.page-topbar-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: #eef0fd;
   color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.page-topbar-title {
+  min-width: 0;
+}
+
+.page-topbar-title h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.page-topbar-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* edit.html's own pre-upload header (hidden entirely once a file loads, see
+   the body.workspace-active rule below) - has no .app-rail of its own since
+   it's always embedded in shell.html's iframe, so a second full .page-topbar
+   here would just duplicate shell.html's own chrome. Left-aligned and
+   tightened to the same compact type scale instead of the old centered
+   marketing-style block. */
+.editor-app > header {
+  text-align: left;
+  margin-bottom: 18px;
+}
+
+.editor-app > header h1 {
+  font-size: 20px;
+}
+
+.editor-app > header .subtitle {
+  font-size: 13px;
+  max-width: 640px;
 }
 
 /* Once a PDF is loaded in the editor, the marketing header (title + blurb)
@@ -242,12 +333,34 @@ body.workspace-active .site-footer {
   display: none;
 }
 
+/* Left-aligned, full-width section head + intro above the tool grid -
+   replaces the old centered marketing header's subtitle. Deliberately not
+   copying Acrobat's "Recommended for you / See all tools" chrome: Inkbind
+   already shows all 6 tools with no personalization engine behind it, so
+   that affordance would be UI implying a feature that doesn't exist. */
+.home-section-head {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 6px;
+}
+
+.home-section-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.home-intro {
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--text-muted);
+  max-width: 640px;
+}
+
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 20px;
-  max-width: 720px;
-  margin: 0 auto 20px;
+  margin: 0 0 20px;
 }
 
 .tool-card {
@@ -264,7 +377,7 @@ body.workspace-active .site-footer {
 .tool-card:hover {
   border-color: var(--primary);
   transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.12);
+  box-shadow: 0 10px 28px rgba(79, 70, 229, 0.14);
 }
 
 .tool-icon {
@@ -596,7 +709,7 @@ body.workspace-active .site-footer {
 .btn-chip {
   border: 1px solid var(--border);
   background: var(--surface);
-  border-radius: 20px;
+  border-radius: var(--radius-pill);
   padding: 6px 14px;
   font-size: 12.5px;
   font-weight: 600;
@@ -848,8 +961,8 @@ body.workspace-active .site-footer {
 
 .btn {
   border: none;
-  border-radius: 8px;
-  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  padding: 10px 20px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -1152,7 +1265,7 @@ body.workspace-active .site-footer {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
@@ -1189,7 +1302,7 @@ body.workspace-active .site-footer {
   background: var(--surface);
   color: var(--text);
   padding: 6px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -1212,7 +1325,8 @@ body.workspace-active .site-footer {
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
-  padding: 6px 16px;
+  padding: 6px 18px;
+  border-radius: var(--radius-pill);
 }
 
 .toolbar-toggle-btn.primary-cta:hover {
@@ -1259,64 +1373,58 @@ body:not(.toolbar-hidden) #viewerPrintBtn {
   border-bottom-color: var(--primary);
 }
 
-/* Edit / Fill & Sign / Forms / Delete Pages, as a right-side vertical tool
-   rail (icon over label, current one highlighted) rather than horizontal
-   tabs - the same category-switcher role Acrobat's own Tools panel plays,
-   just adapted to Inkbind's own icon language and accent color. Scoped to
-   .editor-body so it doesn't affect the unrelated .mode-tabs other tool
-   pages use for their own (horizontal-tab) mode switchers. */
+/* Edit / Fill & Sign / Forms / Delete Pages, as a horizontal strip across
+   the top of the editor (icon beside label, current one underlined) rather
+   than a right-side vertical rail - mirrors the same category-switcher role
+   Acrobat's own "All tools | Edit | Convert | E-Sign" row plays, just
+   adapted to Inkbind's own icon language and accent color, and frees the
+   canvas to use the full window width instead of losing a vertical strip to
+   it. Scoped with the > child combinator (not .editor-body, which .mode-tabs
+   is now a sibling of, not a descendant of) so it doesn't affect the
+   unrelated .mode-tabs other tool pages use for their own horizontal-tab
+   mode switchers. */
 .editor-body {
   display: flex;
-  flex-direction: row-reverse;
+  flex-direction: column;
   min-height: 0;
   flex: 1;
 }
 
-.editor-body .mode-tabs {
+.editor-workspace > .mode-tabs {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  flex: 0 0 76px;
   gap: 4px;
-  padding: 12px 8px;
-  border-bottom: none;
-  background: #fafafd;
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-.editor-body .mode-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  border-radius: 8px;
-  border-bottom: none;
-  margin-bottom: 0;
-  padding: 10px 4px;
-  font-size: 11px;
-  text-align: center;
-  line-height: 1.15;
-}
-
-.editor-body .mode-tab svg {
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--topbar-bg);
+  overflow-x: auto;
   flex-shrink: 0;
 }
 
-.editor-body .mode-tab:hover {
+.editor-workspace > .mode-tabs .mode-tab {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.editor-workspace > .mode-tabs .mode-tab:hover {
   background: #f0f1f5;
   color: var(--text);
 }
 
-.editor-body .mode-tab.active {
-  background: var(--primary);
-  color: #fff;
-  border-bottom-color: transparent;
+.editor-workspace > .mode-tabs .mode-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
 }
 
 .editor-main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1469,7 +1577,7 @@ body:not(.toolbar-hidden) #viewerPrintBtn {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
@@ -2227,14 +2335,14 @@ body.shell-reading .shell-chrome-hide-btn {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  height: 48px;
-  padding: 0 16px;
-  background: #fafafd;
+  height: 56px;
+  padding: 0 20px;
+  background: var(--topbar-bg);
   border-bottom: 1px solid var(--border);
 }
 
 .shell-topbar-brand {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
