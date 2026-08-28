@@ -62,6 +62,23 @@
       ? `Update to ${result.latest} available`
       : 'Check for Updates';
     if (announce && !result.available) alert('Inkbind is up to date.');
+    if (result.available) maybeShowUpdateToast(result);
+  }
+
+  // Actually runs the installer - shared by both the Help menu's own
+  // "Update to X available" button (which gates it behind a native confirm()
+  // first, since that's the only prompt it has) and the toast's "Update now"
+  // button (which needs no separate confirm() - clicking a button whose
+  // whole purpose is "update now" already *is* the confirmation).
+  async function performInstall(downloadUrl, disableEl) {
+    if (disableEl) disableEl.disabled = true;
+    const result = await window.pywebview.api.install_update(downloadUrl);
+    if (!result.ok) {
+      if (disableEl) disableEl.disabled = false;
+      alert(`Update failed: ${result.error}`);
+    }
+    // On success the installer closes and relaunches this app shortly, so
+    // there's nothing further to do here.
   }
 
   async function checkForUpdateAndInstall() {
@@ -78,22 +95,74 @@
     );
     if (!confirmed) return;
 
-    btn.disabled = true;
-    const result = await window.pywebview.api.install_update(latestUpdateInfo.downloadUrl);
-    if (!result.ok) {
-      btn.disabled = false;
-      alert(`Update failed: ${result.error}`);
-    }
-    // On success the installer closes and relaunches this app shortly, so
-    // there's nothing further to do here.
+    await performInstall(latestUpdateInfo.downloadUrl, btn);
   }
 
   checkBtn.addEventListener('click', checkForUpdateAndInstall);
 
-  // Quiet check on load so the badge dot can show up without the user
-  // having to open the Help menu first - runs on every page, not just the
-  // editor, since this is now app-wide chrome.
+  // Quiet check on load so the badge dot can show up (and the update toast
+  // below can offer itself) without the user having to open the Help menu
+  // first - runs on every page, not just the editor, since this is now
+  // app-wide chrome.
   checkForUpdate(false);
+
+  // ---------- Update available toast ----------
+  // A quiet badge dot on the Help icon is easy to miss entirely - most
+  // readers have no reason to go looking at Help unless they already know
+  // there's something there. This surfaces the same information proactively
+  // instead: a dismissible card, not a blocking dialog, so it never gets in
+  // the way of whatever the reader actually opened Inkbind to do.
+  //
+  // Shown at most once per running session (sessionStorage, not
+  // localStorage) - every page load re-runs this whole script fresh and
+  // re-checks for updates, so without this a reader clicking between Home,
+  // Merge, Split, ... would get the same toast sliding in again on every
+  // single page. sessionStorage persists across those in-session page
+  // navigations but clears when the app actually closes, so it's still
+  // offered again next launch if they never updated - a gentle repeat
+  // nudge, not nagging on every click.
+  const UPDATE_TOAST_KEY = 'inkbind-update-toast-dismissed-version';
+  const updateToast = document.getElementById('updateToast');
+  const updateToastVersion = document.getElementById('updateToastVersion');
+  const updateToastNowBtn = document.getElementById('updateToastNowBtn');
+  const updateToastLaterBtn = document.getElementById('updateToastLaterBtn');
+  const updateToastCloseBtn = document.getElementById('updateToastCloseBtn');
+
+  function dismissUpdateToast(rememberVersion) {
+    updateToast.hidden = true;
+    if (rememberVersion) {
+      try { sessionStorage.setItem(UPDATE_TOAST_KEY, rememberVersion); } catch { /* ignore */ }
+    }
+  }
+
+  function maybeShowUpdateToast(result) {
+    if (!updateToast) return;
+    let dismissedVersion = null;
+    try { dismissedVersion = sessionStorage.getItem(UPDATE_TOAST_KEY); } catch { /* ignore */ }
+    if (dismissedVersion === result.latest) return;
+
+    updateToastVersion.textContent = result.latest;
+    // A brief pause before it slides in reads as a deliberate notification
+    // rather than the page shifting under the reader the instant it paints.
+    setTimeout(() => { updateToast.hidden = false; }, 900);
+  }
+
+  if (updateToast) {
+    // Deliberately does NOT dismiss the toast itself - performInstall()
+    // disables this button while the download/install runs, and on success
+    // the app closes and relaunches shortly anyway; on failure the toast
+    // staying put (button re-enabled, error already alert()ed) is more
+    // useful than having it vanish mid-failure with no way to retry.
+    updateToastNowBtn.addEventListener('click', () => {
+      if (latestUpdateInfo) performInstall(latestUpdateInfo.downloadUrl, updateToastNowBtn);
+    });
+    updateToastLaterBtn.addEventListener('click', () => {
+      dismissUpdateToast(latestUpdateInfo && latestUpdateInfo.latest);
+    });
+    updateToastCloseBtn.addEventListener('click', () => {
+      dismissUpdateToast(latestUpdateInfo && latestUpdateInfo.latest);
+    });
+  }
 
   // ---------- About Inkbind ----------
   // The Acrobat-style About box: app name, version, and credit - the

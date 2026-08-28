@@ -1217,6 +1217,128 @@ body.workspace-active .site-footer {
   color: var(--primary);
 }
 
+/* ---- Update available toast ----
+   Proactively surfaces a new release shortly after launch (see help-menu.js)
+   instead of relying on the reader to notice the Help icon's quiet badge dot
+   and go looking for it - a floating, non-blocking card rather than a modal,
+   since an update is worth flagging but not worth interrupting whatever the
+   reader is doing. Shares the app-rail's z-index space (60) so it sits above
+   ordinary content but stays below the Help dropdown/modals, which the
+   reader can still open right past it. */
+.update-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 55;
+  width: 320px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 16px 40px rgba(20, 22, 40, 0.18);
+  padding: 16px;
+  animation: update-toast-in 0.25s ease;
+}
+
+.update-toast[hidden] {
+  display: none;
+}
+
+@keyframes update-toast-in {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.update-toast-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: #eef0fd;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.update-toast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-toast-title {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.update-toast-text {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.update-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.update-toast-later {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.update-toast-later:hover {
+  color: var(--text);
+}
+
+.update-toast-now {
+  border: none;
+  background: var(--primary);
+  color: #fff;
+  border-radius: var(--radius-pill);
+  padding: 6px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.update-toast-now:hover {
+  background: var(--primary-hover);
+}
+
+.update-toast-now:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.update-toast-close {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.update-toast-close:hover {
+  background: #f0f1f5;
+  color: var(--text);
+}
+
 @media (max-width: 860px) {
   .workspace {
     flex-direction: column;
